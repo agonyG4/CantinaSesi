@@ -19,14 +19,24 @@ function getCartCount() {
   }
 }
 
+function navLink([label, href, key], activePage) {
+  const isActive = activePage === key;
+  return `<a class="app-nav-link${isActive ? ' is-active' : ''}" href="${href}"${isActive ? ' aria-current="page"' : ''}>${label}</a>`;
+}
+
 export function createNavbar(activePage = '', { showAuth = false, role = 'student', showLogout = false } = {}) {
   const links = (role === 'canteen' ? canteenNavigationLinks : navigationLinks)
-    .map(([label, href, key]) => `<a class="app-nav-link ${activePage === key ? 'is-active' : ''}" href="${href}">${label}</a>`)
+    .map((link) => navLink(link, activePage))
     .join('');
 
   const cartCount = getCartCount();
-  const authActions = showAuth && !showLogout ? '<div class="app-auth-actions"><button class="app-auth-link" type="button" data-open-login>Entrar</button><a class="app-auth-signup" href="/cadastro">Cadastrar-se</a></div>' : '';
-  const cartLink = role === 'canteen' ? '' : `<a class="app-cart-link ${activePage === 'cart' ? 'is-active' : ''}" href="/carrinho">Carrinho <span data-cart-count>${cartCount || ''}</span></a>`;
+  const authActions = showAuth && !showLogout
+    ? '<div class="app-auth-actions"><button class="app-auth-link" type="button" data-open-login>Entrar</button><a class="app-auth-signup" href="/cadastro">Cadastrar-se</a></div>'
+    : '';
+  const cartLink = role === 'canteen'
+    ? ''
+    : `<a class="app-cart-link${activePage === 'cart' ? ' is-active' : ''}" href="/carrinho"${activePage === 'cart' ? ' aria-current="page"' : ''}>Carrinho <span class="app-cart-count" data-cart-count>${cartCount || ''}</span></a>`;
   const logoutAction = showLogout ? '<button class="app-logout" type="button" data-logout>Sair</button>' : '';
+
   return `<header class="app-header"><a class="app-brand" href="${role === 'canteen' ? '/cantina' : '/'}">${role === 'canteen' ? 'Sabor Digital · Cantina' : 'Sabor Digital'}</a><nav class="app-nav" aria-label="Navegação principal">${links}</nav>${authActions}${cartLink}${logoutAction}</header>`;
 }

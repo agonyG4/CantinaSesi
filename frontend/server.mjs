@@ -1,7 +1,8 @@
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
+import { gzipSync } from 'node:zlib';
 
 const __filename = fileURLToPath(import.meta.url);
 const frontendRoot = path.dirname(__filename);
@@ -17,7 +18,11 @@ const contentTypes = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
 };
+
+const compressibleExtensions = new Set(['.html', '.css', '.js', '.json', '.svg']);
+const gzipCache = new Map();
 
 function resolveRequestPath(requestPath) {
   const pathname = decodeURIComponent(new URL(requestPath, 'http://localhost').pathname);
@@ -34,13 +39,65 @@ function resolveRequestPath(requestPath) {
   return resolvedPath;
 }
 
-async function sendFile(response, filePath) {
-  const body = await readFile(filePath);
+function cacheControlFor(extension) {
+  if (['.html', '.css', '.js'].includes(extension)) return 'no-cache';
+  return 'public, max-age=86400';
+}
+
+function etagFor(stats) {
+  return `"${stats.size.toString(16)}-${Math.floor(stats.mtimeMs).toString(16)}"`;
+}
+
+function compressBody(filePath, stats, body) {
+  const key = `${filePath}:${stats.size}:${stats.mtimeMs}`;
+  let compressed = gzipCache.get(key);
+  if (!compressed) {
+    compressed = gzipSync(body);
+    if (gzipCache.size >= 200) gzipCache.clear();
+    gzipCache.set(key, compressed);
+  }
+  return compressed;
+}
+
+async function sendFile(request, response, filePath) {
+  const stats = await stat(filePath);
+  if (!stats.isFile()) {
+    const error = new Error('Not a file');
+    error.code = 'ENOENT';
+    throw error;
+  }
+
   const extension = path.extname(filePath).toLowerCase();
-  response.writeHead(200, {
+  const etag = etagFor(stats);
+  const headers = {
     'Content-Type': contentTypes[extension] || 'application/octet-stream',
-    'Cache-Control': ['.html', '.css', '.js'].includes(extension) ? 'no-cache' : 'public, max-age=3600',
-  });
+    'Cache-Control': cacheControlFor(extension),
+    ETag: etag,
+    'Last-Modified': stats.mtime.toUTCString(),
+  };
+
+  const compressible = compressibleExtensions.has(extension);
+  if (compressible) headers.Vary = 'Accept-Encoding';
+
+  if (request.headers['if-none-match'] === etag) {
+    response.writeHead(304, headers);
+    response.end();
+    return;
+  }
+
+  let body = await readFile(filePath);
+  const acceptsGzip = String(request.headers['accept-encoding'] || '').includes('gzip');
+  if (compressible && acceptsGzip) {
+    body = compressBody(filePath, stats, body);
+    headers['Content-Encoding'] = 'gzip';
+  }
+
+  headers['Content-Length'] = body.byteLength;
+  response.writeHead(200, headers);
+  if (request.method === 'HEAD') {
+    response.end();
+    return;
+  }
   response.end(body);
 }
 
@@ -114,16 +171,7 @@ const server = http.createServer(async (request, response) => {
   }
 
   try {
-    if (request.method === 'HEAD') {
-      const body = await readFile(filePath);
-      response.writeHead(200, {
-        'Content-Type': contentTypes[path.extname(filePath).toLowerCase()] || 'application/octet-stream',
-        'Content-Length': body.byteLength,
-      });
-      response.end();
-      return;
-    }
-    await sendFile(response, filePath);
+    await sendFile(request, response, filePath);
   } catch (error) {
     const status = error.code === 'ENOENT' ? 404 : 500;
     response.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' });

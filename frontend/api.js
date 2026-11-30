@@ -64,6 +64,16 @@ export function isLocalSession() {
   return getAccessToken()?.startsWith('local:') || false;
 }
 
+export function getLocalSessionId() {
+  const token = getAccessToken();
+  return token?.startsWith('local:') ? token.slice('local:'.length) : '';
+}
+
+export function getSessionUser() {
+  if (!getAccessToken()) return null;
+  return getActiveUser() || getLocalAccounts().find((account) => account.id === getLocalSessionId()) || null;
+}
+
 export function isCanteenUser(user) {
   return user?.role === 'canteen' || user?.email === CANTEEN_ACCOUNT.email;
 }

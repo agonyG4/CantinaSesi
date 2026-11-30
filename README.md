@@ -80,6 +80,68 @@ administrative mutations in `docs/api/catalog-administration.md`, the
 authentication contract in `docs/api/authentication.md`, and all of them in
 the OpenAPI document served by the API at `GET /api/openapi.json`.
 
+## Acessar de outro PC da rede
+
+O frontend (`frontend/server.mjs`) já escuta em `0.0.0.0:4173` e faz proxy de
+`/api` para o backend. Basta o backend escutar em `0.0.0.0:8080` em vez do
+`127.0.0.1` padrão:
+
+```bash
+./scripts/serve-lan.sh start     # compila e sobe backend + frontend
+./scripts/serve-lan.sh status    # mostra a URL com o IP da LAN
+./scripts/serve-lan.sh stop      # encerra os dois processos
+```
+
+O script imprime o endereço de acesso (ex.: `http://192.168.0.10:4173`). Os
+logs ficam em `.run/logs/`. Para ajustar portas ou interface:
+
+```bash
+API_PORT=8080 FRONTEND_PORT=4173 HOST=0.0.0.0 ./scripts/serve-lan.sh start
+```
+
+Sem o script, o equivalente manual é:
+
+```bash
+CANTINA_BIND_ADDRESS=0.0.0.0:8080 cargo run --release -p cantina-api
+CANTINA_API_URL=http://127.0.0.1:8080 PORT=4173 node frontend/server.mjs
+```
+
+Se outro PC não conseguir conectar, verifique o firewall da máquina host
+liberando as portas `8080` (API) e `4173` (frontend). Em sistemas com UFW:
+
+```bash
+sudo ufw allow 4173/tcp comment 'CantinaSesi frontend'
+sudo ufw allow 8080/tcp comment 'CantinaSesi API'
+sudo ufw status
+```
+
+Para restringir à rede local, troque por
+`sudo ufw allow from 10.75.0.0/21 to any port 4173 proto tcp` (ajuste a
+sub-rede conforme o seu `ip route`).
+
+O script `scripts/open-firewall.sh` faz isso automaticamente (pede a senha do
+sudo):
+
+```bash
+./scripts/open-firewall.sh
+```
+
+### Monitor de rede
+
+Para acompanhar trocas de IP e quedas dos serviços:
+
+```bash
+./scripts/net-monitor.sh start    # inicia o monitor em background
+./scripts/net-monitor.sh status   # IP atual, URL e últimas linhas do log
+./scripts/net-monitor.sh log      # acompanha o log em tempo real
+./scripts/net-monitor.sh stop     # encerra o monitor
+```
+
+O monitor registra cada mudança de IP em `.run/logs/monitor.log` (sem reiniciar
+nada, pois os serviços escutam em `0.0.0.0`) e reinicia backend/frontend caso
+eles morram inesperadamente. Como o IP pode mudar, use `status` para pegar a URL
+atual.
+
 ## How the pieces fit together
 
 Rust powers the whole backend. The HTTP API (`cantina-api`) composes the

@@ -5,12 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#d92323" />
     <title>Sabor Digital | Cantina SESI</title>
-    <link rel="preconnect" href="https://rsms.me" />
-    <link rel="stylesheet" href="https://rsms.me/inter/inter.css" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" />
-    <link rel="stylesheet" href="/styles.css?v=typography-inter" />
+    <link rel="preload" href="/assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/styles.css?v=polish-2" />
   </head>
   <body>
     <div data-shared-navbar></div>
@@ -24,12 +20,12 @@
         <div class="hero-copy">
           <p class="eyebrow">SEU INTERVALO</p>
           <h1 id="hero-title">comece no pedido,<br />não na fila.</h1>
-          <p class="hero-description">Escolha o lanche antes do sinal, e retire quando estiver<br class="desktop-break" /> pronto.</p>
+          <p class="hero-description">Escolha o lanche antes do sinal e retire quando estiver pronto.</p>
           <a class="button button-menu" href="/cardapio">Ver cardápio</a>
         </div>
         <div class="promo-area" aria-label="Retire seu lanche sem fila">
           <div class="promo-card">
-            <img id="hero-burger" src="/assets/burger.svg" alt="Hambúrguer com pão de gergelim, alface, tomate, cebola, queijo, carne e pão inferior" />
+            <img id="hero-burger" src="/assets/burger-figma.png" alt="Hambúrguer com pão de gergelim, alface, tomate, cebola, queijo, carne e pão inferior" />
             <p>RETIRE SEM FILA</p>
           </div>
         </div>
@@ -50,43 +46,8 @@
           <h2 id="menu-title">O que costuma sair primeiro</h2>
           <p>Uma prévia do cardápio de hoje. Itens e valores podem mudar conforme a disponibilidade.</p>
         </div>
-        <div class="product-grid">
-          <article class="product-card">
-            <div class="product-image product-image-buns"><img id="buns-image" src="/assets/burger.svg" alt="Pães dourados recém-assados" /></div>
-            <span class="product-tag tag-red">MAIS PEDIDO</span>
-            <h3>Hamburgão duplo</h3>
-            <p>Pão, carne, molho e bacon.</p>
-            <div class="product-footer"><strong>R$ 9,00</strong><button class="add-button add-red" type="button">Adicionar</button></div>
-          </article>
-          <article class="product-card">
-            <div class="product-image product-image-cheese"><img id="cheese-image" src="/assets/burger.svg" alt="Pães de queijo dourados" /></div>
-            <span class="product-tag tag-yellow">RÁPIDO</span>
-            <h3>Pão de queijo</h3>
-            <p>&nbsp;</p>
-            <div class="product-footer"><strong>R$ 4,50</strong><button class="add-button add-yellow" type="button">Adicionar</button></div>
-          </article>
-          <article class="product-card">
-            <div class="product-image product-image-juice"><img id="juice-image" src="/assets/burger.svg" alt="Garrafa de suco de laranja" /></div>
-            <span class="product-tag tag-black">BEBIDA</span>
-            <h3>Suco de laranja</h3>
-            <p>300ml</p>
-            <div class="product-footer"><strong>R$ 4,00</strong><button class="add-button add-red" type="button">Adicionar</button></div>
-          </article>
-        </div>
-        <a class="full-menu-button" href="#cardapio">Abrir cardápio completo</a>
-      </section>
-
-      <section class="how-section section-shell" aria-labelledby="how-title">
-        <div class="section-heading">
-          <span class="section-kicker">COMO FUNCIONA</span>
-          <h2 id="how-title">Três passos. Sem enrolação.</h2>
-          <p>O fluxo foi pensado para caber no intervalo sem confundir aluno nem cantina.</p>
-        </div>
-        <div class="how-grid">
-          <article class="how-card how-card-light"><strong>01</strong><h3>Escolha antes do intervalo</h3><p>Veja os itens disponíveis e monte o pedido.</p><span></span></article>
-          <article class="how-card how-card-red"><strong>02</strong><h3>Acompanhe o preparo</h3><p>O status muda conforme a cantina prepara.</p><span></span></article>
-          <article class="how-card how-card-light"><strong>03</strong><h3>Retire quando estiver pronto</h3><p>Vá direto ao balcão e retire seu pedido.</p><span></span></article>
-        </div>
+        <div class="product-grid" id="featured-products"></div>
+        <a class="full-menu-button" href="/cardapio">Abrir cardápio completo</a>
       </section>
 
       <section class="tracking-section section-shell" aria-labelledby="tracking-title">
@@ -113,6 +74,7 @@
 
       <section class="benefits-section section-shell" aria-labelledby="benefits-title">
         <div class="section-heading">
+          <span class="section-kicker">POR QUE USAR</span>
           <h2 id="benefits-title">Feito para a rotina da escola</h2>
           <p>O sistema não muda a cantina. Ele organiza o caminho até o lanche.</p>
         </div>
@@ -134,8 +96,7 @@
         <div><b>Horário da cantina</b><span>Intervalos escolares</span></div>
         <div><b>Acesso</b><span>Exclusivo para cadastrados</span></div>
       </footer>
-      <span id="carrinho" class="anchor-target" aria-hidden="true"></span>
     </main>
-    <script type="module" src="/script.js?v=navbar-shared"></script>
+    <script type="module" src="/script.js?v=polish-2"></script>
   </body>
 </html>

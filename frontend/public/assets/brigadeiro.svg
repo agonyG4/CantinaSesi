@@ -1,0 +1,37 @@
+<svg width="360" height="360" viewBox="0 0 360 360" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="chocolate" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(162 154) rotate(58) scale(132)">
+      <stop stop-color="#8B5238"/>
+      <stop offset=".45" stop-color="#5A2C1C"/>
+      <stop offset="1" stop-color="#2C120B"/>
+    </radialGradient>
+    <radialGradient id="shine" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(144 132) rotate(38) scale(52)">
+      <stop stop-color="#C58A69" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#C58A69" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="46" y="66" width="268" height="238" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="14" stdDeviation="12" flood-color="#2C120B" flood-opacity=".28"/>
+    </filter>
+  </defs>
+
+  <ellipse cx="180" cy="296" rx="88" ry="16" fill="#2C120B" opacity=".12"/>
+  <g filter="url(#shadow)">
+    <circle cx="180" cy="184" r="106" fill="url(#chocolate)"/>
+    <circle cx="180" cy="184" r="106" fill="url(#shine)"/>
+    <ellipse cx="145" cy="142" rx="36" ry="22" fill="#D6A184" opacity=".2" transform="rotate(-32 145 142)"/>
+
+    <g stroke-linecap="round">
+      <path d="M113 161l15 5" stroke="#FFC83D" stroke-width="9"/>
+      <path d="M154 112l6 14" stroke="#FF6B6B" stroke-width="8"/>
+      <path d="M204 116l-10 12" stroke="#FFC83D" stroke-width="8"/>
+      <path d="M250 151l-14 4" stroke="#7ED6A5" stroke-width="8"/>
+      <path d="M101 207l15-3" stroke="#FF6B6B" stroke-width="8"/>
+      <path d="M145 232l14 6" stroke="#7ED6A5" stroke-width="8"/>
+      <path d="M206 238l13-7" stroke="#FFC83D" stroke-width="8"/>
+      <path d="M258 207l-15-4" stroke="#FF6B6B" stroke-width="8"/>
+      <path d="M179 250l-3 15" stroke="#7ED6A5" stroke-width="8"/>
+      <path d="M226 101l-7 13" stroke="#FFF3D2" stroke-width="8"/>
+      <path d="M129 196l6 13" stroke="#FFF3D2" stroke-width="8"/>
+    </g>
+  </g>
+</svg>

@@ -3,10 +3,22 @@
   "name": "Sabor Digital school cafeteria catalog",
   "locale": "pt-BR",
   "categories": [
-    { "id": "snacks", "name": "Lanches" },
-    { "id": "drinks", "name": "Bebidas" },
-    { "id": "sweets", "name": "Doces" },
-    { "id": "healthy", "name": "Saudáveis" }
+    {
+      "id": "snacks",
+      "name": "Lanches"
+    },
+    {
+      "id": "drinks",
+      "name": "Bebidas"
+    },
+    {
+      "id": "sweets",
+      "name": "Doces"
+    },
+    {
+      "id": "healthy",
+      "name": "Saudáveis"
+    }
   ],
   "products": [
     {
@@ -16,7 +28,7 @@
       "price": 900,
       "category": "Lanche",
       "categoryId": "snacks",
-      "image": "/assets/buns.png.b64",
+      "image": "/assets/burger-figma.png",
       "tone": "cream",
       "available": true
     },
@@ -27,7 +39,7 @@
       "price": 650,
       "category": "Lanche",
       "categoryId": "snacks",
-      "image": "/assets/buns.png.b64",
+      "image": "/assets/coxinha.svg",
       "tone": "peach",
       "available": true
     },
@@ -38,7 +50,7 @@
       "price": 450,
       "category": "Lanche",
       "categoryId": "snacks",
-      "image": "/assets/pao-de-queijo.png.b64",
+      "image": "/assets/pao-de-queijo.png",
       "tone": "yellow",
       "available": true
     },
@@ -49,7 +61,7 @@
       "price": 700,
       "category": "Lanche",
       "categoryId": "snacks",
-      "image": "/assets/buns.png.b64",
+      "image": "/assets/coxinha.svg",
       "tone": "peach",
       "available": true
     },
@@ -60,7 +72,7 @@
       "price": 600,
       "category": "Lanche",
       "categoryId": "snacks",
-      "image": "/assets/buns.png.b64",
+      "image": "/assets/buns.png",
       "tone": "cream",
       "available": true
     },
@@ -71,7 +83,7 @@
       "price": 550,
       "category": "Lanche",
       "categoryId": "snacks",
-      "image": "/assets/pao-de-queijo.png.b64",
+      "image": "/assets/pao-de-queijo.png",
       "tone": "yellow",
       "available": true
     },
@@ -82,7 +94,7 @@
       "price": 400,
       "category": "Bebida",
       "categoryId": "drinks",
-      "image": "/assets/suco-laranja.png.b64",
+      "image": "/assets/suco-laranja.png",
       "tone": "cream",
       "available": true
     },
@@ -93,7 +105,7 @@
       "price": 400,
       "category": "Bebida",
       "categoryId": "drinks",
-      "image": "/assets/suco-laranja.png.b64",
+      "image": "/assets/suco-laranja.png",
       "tone": "peach",
       "available": true
     },
@@ -104,7 +116,7 @@
       "price": 300,
       "category": "Bebida",
       "categoryId": "drinks",
-      "image": "/assets/suco-laranja.png.b64",
+      "image": "/assets/suco-laranja.png",
       "tone": "blue",
       "available": true
     },
@@ -115,7 +127,7 @@
       "price": 350,
       "category": "Bebida",
       "categoryId": "drinks",
-      "image": "/assets/suco-laranja.png.b64",
+      "image": "/assets/suco-laranja.png",
       "tone": "brown",
       "available": true
     },
@@ -126,7 +138,7 @@
       "price": 500,
       "category": "Doce",
       "categoryId": "sweets",
-      "image": "/assets/buns.png.b64",
+      "image": "/assets/brigadeiro.svg",
       "tone": "brown",
       "available": true
     },
@@ -137,7 +149,7 @@
       "price": 250,
       "category": "Doce",
       "categoryId": "sweets",
-      "image": "/assets/buns.png.b64",
+      "image": "/assets/brigadeiro.svg",
       "tone": "brown",
       "available": true
     },
@@ -148,7 +160,7 @@
       "price": 550,
       "category": "Saudável",
       "categoryId": "healthy",
-      "image": "/assets/suco-laranja.png.b64",
+      "image": "/assets/suco-laranja.png",
       "tone": "green",
       "available": true
     },
@@ -159,7 +171,7 @@
       "price": 700,
       "category": "Saudável",
       "categoryId": "healthy",
-      "image": "/assets/buns.png.b64",
+      "image": "/assets/buns.png",
       "tone": "green",
       "available": true
     }
