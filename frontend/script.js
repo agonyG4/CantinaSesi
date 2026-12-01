@@ -82,6 +82,14 @@ const orderStatusLabels = Object.fromEntries(orderStatuses);
 
 const money = (cents) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
 
+function parsePriceInput(value) {
+  const raw = String(value ?? '').trim().replace(/^R\$\s*/i, '').replace(/\s+/g, '');
+  if (!raw) return null;
+  const normalized = raw.includes(',') ? raw.replace(/\./g, '').replace(',', '.') : raw;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) : null;
+}
+
 function readJson(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key) || 'null') || fallback; } catch { return fallback; }
 }
@@ -386,7 +394,7 @@ function productCard(product, { compact = false, featured = false } = {}) {
 }
 
 async function renderMenu() {
-  pageShell('menu', `<section class="page-heading"><h1>Cardápio</h1><p>Escolha seus itens e monte o pedido antes do intervalo.</p></section><section class="catalog-controls"><label class="search-control"><span aria-hidden="true">⌕</span><input id="product-search" placeholder="Buscar produto..." /></label><div class="category-controls"><button class="filter-button is-selected" data-category="all">Todos</button><button class="filter-button is-red" data-category="snacks">Lanches</button><button class="filter-button is-yellow" data-category="drinks">Bebidas</button><button class="filter-button" data-category="bakery">Padaria</button><button class="filter-button" data-category="sweets">Doces</button><button class="filter-button" data-category="healthy">Saudáveis</button></div></section><section class="catalog-grid" id="catalog-grid" aria-live="polite"><p class="loading-note">Carregando cardápio...</p></section><section class="catalog-summary"><div><strong id="available-count">0 produtos disponíveis hoje</strong><small>Valores ilustrativos para o pedido.</small></div><a class="small-red-button" href="/carrinho">Ir para o carrinho</a></section>`);
+  pageShell('menu', `<section class="page-heading"><h1>Cardápio</h1><p>Escolha seus itens e monte o pedido antes do intervalo.</p></section><section class="catalog-controls"><label class="search-control"><span aria-hidden="true">⌕</span><input id="product-search" placeholder="Buscar produto..." /></label><div class="category-controls"><button class="filter-button is-selected" data-category="all">Todos</button><button class="filter-button" data-category="snacks">Lanches</button><button class="filter-button" data-category="drinks">Bebidas</button><button class="filter-button" data-category="bakery">Padaria</button><button class="filter-button" data-category="sweets">Doces</button><button class="filter-button" data-category="healthy">Saudáveis</button></div></section><section class="catalog-grid" id="catalog-grid" aria-live="polite"><p class="loading-note">Carregando cardápio...</p></section><section class="catalog-summary"><div><strong id="available-count">0 produtos disponíveis hoje</strong><small>Valores ilustrativos para o pedido.</small></div><a class="small-red-button" href="/carrinho">Ir para o carrinho</a></section>`);
 
   const products = await loadProducts();
   const grid = document.querySelector('#catalog-grid');
@@ -578,7 +586,7 @@ function canteenOrderCard(order) {
 }
 
 function canteenMenuProduct(product) {
-  return `<article class="canteen-menu-card"><div class="canteen-menu-preview">${productCard({ ...product, available: true }, { compact: true })}</div><form data-menu-form="${escapeHtml(product.id)}"><label>Nome<input name="name" value="${escapeHtml(product.name)}" required /></label><label>Descrição<input name="description" value="${escapeHtml(product.description || '')}" /></label><div class="canteen-form-row"><label>Preço (R$)<input name="price" type="number" min="0" step="0.01" value="${(product.price / 100).toFixed(2)}" required /></label><label>Categoria<select name="categoryId">${Object.entries(CATEGORY_LABELS).map(([value, label]) => `<option value="${value}" ${value === product.categoryId ? 'selected' : ''}>${label}</option>`).join('')}</select></label></div><label class="canteen-checkbox"><input name="available" type="checkbox" ${product.available !== false ? 'checked' : ''} /> Disponível para os alunos</label><button class="primary-action" type="submit">Salvar item</button><p class="canteen-form-feedback" aria-live="polite"></p></form></article>`;
+  return `<article class="canteen-menu-card"><div class="canteen-menu-preview">${productCard({ ...product, available: true }, { compact: true })}</div><form data-menu-form="${escapeHtml(product.id)}"><label>Nome<input name="name" value="${escapeHtml(product.name)}" required /></label><label>Descrição<input name="description" value="${escapeHtml(product.description || '')}" /></label><div class="canteen-form-row"><label>Preço (R$)<input name="price" type="text" inputmode="decimal" autocomplete="off" value="${(product.price / 100).toFixed(2).replace('.', ',')}" required /></label><label>Categoria<select name="categoryId">${Object.entries(CATEGORY_LABELS).map(([value, label]) => `<option value="${value}" ${value === product.categoryId ? 'selected' : ''}>${label}</option>`).join('')}</select></label></div><label class="canteen-checkbox"><input name="available" type="checkbox" ${product.available !== false ? 'checked' : ''} /> Disponível para os alunos</label><button class="primary-action" type="submit">Salvar item</button><p class="canteen-form-feedback" aria-live="polite"></p></form></article>`;
 }
 
 async function renderCanteenMenu() {
@@ -591,17 +599,25 @@ async function renderCanteenMenu() {
     event.preventDefault();
     const product = products.find((item) => item.id === form.dataset.menuForm);
     if (!product) return;
+    const priceCents = parsePriceInput(form.elements.price.value);
+    const feedback = form.querySelector('.canteen-form-feedback');
+    if (priceCents === null) {
+      feedback.textContent = 'Informe um preço válido, por exemplo 7,50.';
+      feedback.dataset.state = 'error';
+      return;
+    }
     const categoryId = form.elements.categoryId.value;
     saveCatalogProduct({
       ...product,
       name: form.elements.name.value.trim(),
       description: form.elements.description.value.trim(),
-      price: Math.round(Number(form.elements.price.value) * 100),
+      price: priceCents,
       categoryId,
       category: CATEGORY_LABELS[categoryId],
       available: form.elements.available.checked,
     });
-    form.querySelector('.canteen-form-feedback').textContent = 'Item salvo para o cardápio dos alunos.';
+    feedback.textContent = 'Item salvo para o cardápio dos alunos.';
+    feedback.dataset.state = 'success';
   }));
 }
 
