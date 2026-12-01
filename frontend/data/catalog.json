@@ -1,178 +1,119 @@
 {
-  "schemaVersion": 1,
   "name": "Sabor Digital school cafeteria catalog",
   "locale": "pt-BR",
-  "categories": [
+  "generatedFrom": "/api/v1/products?include_unavailable=true",
+  "generatedAt": "2026-12-01T15:03:44.717Z",
+  "items": [
     {
-      "id": "snacks",
-      "name": "Lanches"
-    },
-    {
-      "id": "drinks",
-      "name": "Bebidas"
-    },
-    {
-      "id": "sweets",
-      "name": "Doces"
-    },
-    {
-      "id": "healthy",
-      "name": "Saudáveis"
-    }
-  ],
-  "products": [
-    {
-      "id": "hamburgao-duplo",
-      "name": "Hamburgão duplo",
-      "description": "Pão macio, dois hambúrgueres, queijo e molho da casa.",
-      "price": 900,
-      "category": "Lanche",
-      "categoryId": "snacks",
-      "image": "/assets/burger-figma.png",
-      "tone": "cream",
-      "available": true
-    },
-    {
-      "id": "coxinha-frango",
-      "name": "Coxinha de frango",
-      "description": "Massa crocante com recheio cremoso de frango.",
-      "price": 650,
-      "category": "Lanche",
-      "categoryId": "snacks",
-      "image": "/assets/coxinha.svg",
-      "tone": "peach",
-      "available": true
-    },
-    {
-      "id": "pao-de-queijo",
-      "name": "Pão de queijo",
-      "description": "Porção quentinha com aquele sabor mineiro.",
-      "price": 450,
-      "category": "Lanche",
-      "categoryId": "snacks",
-      "image": "/assets/pao-de-queijo.png",
-      "tone": "yellow",
-      "available": true
-    },
-    {
-      "id": "pastel-carne",
-      "name": "Pastel de carne",
-      "description": "Pastel sequinho recheado com carne temperada.",
-      "price": 700,
-      "category": "Lanche",
-      "categoryId": "snacks",
-      "image": "/assets/coxinha.svg",
-      "tone": "peach",
-      "available": true
-    },
-    {
-      "id": "misto-quente",
-      "name": "Misto quente",
-      "description": "Pão tostado com presunto e queijo derretido.",
-      "price": 600,
-      "category": "Lanche",
-      "categoryId": "snacks",
-      "image": "/assets/buns.png",
-      "tone": "cream",
-      "available": true
-    },
-    {
-      "id": "tapioca-queijo",
-      "name": "Tapioca de queijo",
-      "description": "Tapioca preparada na hora com queijo branco.",
-      "price": 550,
-      "category": "Lanche",
-      "categoryId": "snacks",
-      "image": "/assets/pao-de-queijo.png",
-      "tone": "yellow",
-      "available": true
-    },
-    {
-      "id": "suco-laranja",
-      "name": "Suco de laranja",
-      "description": "Suco natural gelado, 300 ml.",
-      "price": 400,
-      "category": "Bebida",
-      "categoryId": "drinks",
-      "image": "/assets/suco-laranja.png",
-      "tone": "cream",
-      "available": true
-    },
-    {
-      "id": "suco-goiaba",
-      "name": "Suco de goiaba",
-      "description": "Bebida de goiaba gelada, 300 ml.",
-      "price": 400,
-      "category": "Bebida",
-      "categoryId": "drinks",
-      "image": "/assets/suco-laranja.png",
-      "tone": "peach",
-      "available": true
-    },
-    {
-      "id": "agua-mineral",
-      "name": "Água mineral",
-      "description": "Garrafa de 500 ml sem gás.",
-      "price": 300,
-      "category": "Bebida",
-      "categoryId": "drinks",
-      "image": "/assets/suco-laranja.png",
-      "tone": "blue",
-      "available": true
-    },
-    {
-      "id": "achocolatado",
+      "id": "product_achocolatado",
       "name": "Achocolatado",
       "description": "Bebida láctea de chocolate, 200 ml.",
       "price": 350,
-      "category": "Bebida",
-      "categoryId": "drinks",
-      "image": "/assets/suco-laranja.png",
-      "tone": "brown",
+      "category_id": "category_drinks",
       "available": true
     },
     {
-      "id": "bolo-cenoura",
+      "id": "product_bolo_cenoura",
       "name": "Bolo de cenoura",
       "description": "Fatia fofinha com cobertura de chocolate.",
       "price": 500,
-      "category": "Doce",
-      "categoryId": "sweets",
-      "image": "/assets/brigadeiro.svg",
-      "tone": "brown",
+      "category_id": "category_sweets",
       "available": true
     },
     {
-      "id": "brigadeiro",
+      "id": "product_brigadeiro",
       "name": "Brigadeiro",
       "description": "Doce brasileiro de chocolate com granulado.",
       "price": 250,
-      "category": "Doce",
-      "categoryId": "sweets",
-      "image": "/assets/brigadeiro.svg",
-      "tone": "brown",
+      "category_id": "category_sweets",
       "available": true
     },
     {
-      "id": "salada-de-frutas",
+      "id": "product_coxinha",
+      "name": "Coxinha de frango",
+      "description": "Massa crocante com recheio cremoso de frango.",
+      "price": 650,
+      "category_id": "category_snacks",
+      "available": true
+    },
+    {
+      "id": "product_hamburgao_duplo",
+      "name": "Hamburgão duplo",
+      "description": "Pão macio, dois hambúrgueres, queijo e molho da casa.",
+      "price": 900,
+      "category_id": "category_snacks",
+      "available": true
+    },
+    {
+      "id": "product_misto_quente",
+      "name": "Misto quente",
+      "description": "Pão tostado com presunto e queijo derretido.",
+      "price": 600,
+      "category_id": "category_snacks",
+      "available": true
+    },
+    {
+      "id": "product_pastel",
+      "name": "Pastel de carne",
+      "description": "Pastel sequinho recheado com carne temperada, temporariamente indisponível.",
+      "price": 700,
+      "category_id": "category_snacks",
+      "available": false
+    },
+    {
+      "id": "product_pao_de_queijo",
+      "name": "Pão de queijo",
+      "description": "Porção quentinha com aquele sabor mineiro.",
+      "price": 450,
+      "category_id": "category_bakery",
+      "available": true
+    },
+    {
+      "id": "product_salada_frutas",
       "name": "Salada de frutas",
       "description": "Mix gelado de frutas da estação.",
       "price": 550,
-      "category": "Saudável",
-      "categoryId": "healthy",
-      "image": "/assets/suco-laranja.png",
-      "tone": "green",
+      "category_id": "category_healthy",
       "available": true
     },
     {
-      "id": "sanduiche-natural",
+      "id": "product_sanduiche_natural",
       "name": "Sanduíche natural",
       "description": "Pão integral, frango, queijo, tomate e salada.",
       "price": 700,
-      "category": "Saudável",
-      "categoryId": "healthy",
-      "image": "/assets/buns.png",
-      "tone": "green",
+      "category_id": "category_healthy",
+      "available": true
+    },
+    {
+      "id": "product_suco_goiaba",
+      "name": "Suco de goiaba",
+      "description": "Bebida de goiaba gelada, 300 ml.",
+      "price": 400,
+      "category_id": "category_drinks",
+      "available": true
+    },
+    {
+      "id": "product_suco_laranja",
+      "name": "Suco de laranja",
+      "description": "Suco natural gelado, 300 ml.",
+      "price": 400,
+      "category_id": "category_drinks",
+      "available": true
+    },
+    {
+      "id": "product_tapioca",
+      "name": "Tapioca de queijo",
+      "description": "Tapioca preparada na hora com queijo branco.",
+      "price": 550,
+      "category_id": "category_snacks",
+      "available": true
+    },
+    {
+      "id": "product_agua_mineral",
+      "name": "Água mineral",
+      "description": "Garrafa de 500 ml sem gás.",
+      "price": 300,
+      "category_id": "category_drinks",
       "available": true
     }
   ]

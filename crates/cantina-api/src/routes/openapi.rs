@@ -7,10 +7,12 @@ use axum::Json;
 use utoipa::OpenApi;
 
 use super::auth::{AuthenticationResponse, LoginRequest, UserResponse};
+use super::canteen::{CanteenOrderListResponse, UpdateOrderStatusRequest};
 use super::categories::{
     CategoryListResponse, CategoryResponse, CreateCategoryRequest, UpdateCategoryRequest,
 };
 use super::health::HealthResponse;
+use super::orders::{CreateOrderRequest, OrderItemResponse, OrderListResponse, OrderResponse};
 use super::products::{
     CreateProductRequest, ListProductsParams, ProductListResponse, ProductResponse,
     SetProductAvailabilityRequest, UpdateProductRequest,
@@ -41,6 +43,11 @@ use crate::error::{ErrorBody, ErrorResponse};
         super::categories::get_category,
         super::categories::create_category,
         super::categories::update_category,
+        super::orders::create_order,
+        super::orders::list_orders,
+        super::orders::get_order,
+        super::canteen::list_orders,
+        super::canteen::update_status,
     ),
     components(schemas(
         HealthResponse,
@@ -57,11 +64,19 @@ use crate::error::{ErrorBody, ErrorResponse};
         CategoryListResponse,
         CreateCategoryRequest,
         UpdateCategoryRequest,
+        CreateOrderRequest,
+        OrderItemResponse,
+        OrderResponse,
+        OrderListResponse,
+        CanteenOrderListResponse,
+        UpdateOrderStatusRequest,
         ErrorResponse,
         ErrorBody,
     )),
     tags(
-        (name = "auth", description = "Authentication and session management")
+        (name = "auth", description = "Authentication and session management"),
+        (name = "orders", description = "Student orders and checkout"),
+        (name = "canteen", description = "Cafeteria staff order board")
     ),
     modifiers(&SecuritySchemeAddon)
 )]

@@ -2177,6 +2177,15 @@ body.app-screen {
   text-align: left;
 }
 
+.history-list .history-empty {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px dashed var(--border-soft);
+  border-radius: var(--radius-sm);
+  color: var(--muted-2);
+  font-size: 13px;
+}
+
 .help-banner {
   display: flex;
   align-items: center;

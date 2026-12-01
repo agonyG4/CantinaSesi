@@ -80,6 +80,19 @@ impl ApiError {
             challenge: false,
         }
     }
+
+    /// Builds a client error for an unsupported order status value.
+    pub fn invalid_status(value: &str) -> Self {
+        Self {
+            status: StatusCode::UNPROCESSABLE_ENTITY,
+            body: ErrorBody {
+                code: "INVALID_ORDER_STATUS",
+                message: format!("unknown order status '{value}'"),
+                request_id: None,
+            },
+            challenge: false,
+        }
+    }
 }
 
 impl From<ApplicationError> for ApiError {

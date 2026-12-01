@@ -3,12 +3,16 @@
 
 use std::sync::Arc;
 
+use cantina_core::auth::Principal;
 use cantina_core::catalog::ProductId;
 use cantina_core::orders::{Order, OrderId, OrderItem, OrderStatus, PickupCode};
-use cantina_core::users::UserId;
+use cantina_core::users::{UserId, UserRole};
 
+use crate::auth::AuthorizationService;
 use crate::error::ApplicationError;
-use crate::ports::{Clock, IdGenerator, OrderRepository, PickupCodeGenerator, ProductRepository};
+use crate::ports::{
+    Clock, IdGenerator, OrderRepository, PickupCodeGenerator, ProductRepository, UserRepository,
+};
 
 /// Input line of a [`CreateOrderCommand`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,9 +22,11 @@ pub struct OrderItemInput {
 }
 
 /// Command for the `CreateOrder` use case.
+///
+/// The student identity never comes from the client: it is taken from the
+/// authenticated [`Principal`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreateOrderCommand {
-    pub student_id: UserId,
     pub items: Vec<OrderItemInput>,
 }
 
@@ -49,6 +55,8 @@ impl From<&OrderItem> for OrderItemDto {
 pub struct OrderDto {
     pub id: OrderId,
     pub student_id: UserId,
+    /// Display name of the student, when the caller may see it.
+    pub student_name: Option<String>,
     pub status: OrderStatus,
     /// Total in minor units.
     pub total: u64,
@@ -61,6 +69,7 @@ impl From<&Order> for OrderDto {
         Self {
             id: order.id().clone(),
             student_id: order.student_id().clone(),
+            student_name: None,
             status: order.status(),
             total: order.total(),
             pickup_code: order.pickup_code().clone(),
@@ -79,6 +88,7 @@ impl From<Order> for OrderDto {
 pub struct OrderService {
     orders: Arc<dyn OrderRepository>,
     products: Arc<dyn ProductRepository>,
+    users: Arc<dyn UserRepository>,
     ids: Arc<dyn IdGenerator>,
     pickup_codes: Arc<dyn PickupCodeGenerator>,
     clock: Arc<dyn Clock>,
@@ -89,6 +99,7 @@ impl OrderService {
     pub fn new(
         orders: Arc<dyn OrderRepository>,
         products: Arc<dyn ProductRepository>,
+        users: Arc<dyn UserRepository>,
         ids: Arc<dyn IdGenerator>,
         pickup_codes: Arc<dyn PickupCodeGenerator>,
         clock: Arc<dyn Clock>,
@@ -96,20 +107,36 @@ impl OrderService {
         Self {
             orders,
             products,
+            users,
             ids,
             pickup_codes,
             clock,
         }
     }
 
+    /// Adds the student display name to an order, when it can be resolved.
+    ///
+    /// Enrichment is best effort: a user lookup failure must not hide the
+    /// order from the cafeteria staff.
+    async fn with_student_name(&self, mut dto: OrderDto) -> OrderDto {
+        if let Ok(Some(user)) = self.users.find_user_by_id(&dto.student_id).await {
+            dto.student_name = Some(user.name().to_string());
+        }
+        dto
+    }
+
     /// `CreateOrder` use case.
     ///
-    /// Validates the command, resolves products against the catalog and
-    /// persists a new order in `Pending` status.
+    /// Only students may order; the student identity is derived from the
+    /// authenticated principal. Validates the command, resolves products
+    /// against the catalog and persists a new order in `Pending` status.
     pub async fn create_order(
         &self,
+        principal: &Principal,
         command: CreateOrderCommand,
     ) -> Result<OrderDto, ApplicationError> {
+        AuthorizationService::require_any_role(principal, &[UserRole::Student])?;
+
         if command.items.is_empty() {
             return Err(ApplicationError::EmptyOrder);
         }
@@ -137,7 +164,7 @@ impl OrderService {
 
         let order = Order::new(
             self.ids.new_order_id(),
-            command.student_id,
+            principal.user_id().clone(),
             items,
             self.pickup_codes.generate(),
             self.clock.now(),
@@ -147,7 +174,15 @@ impl OrderService {
     }
 
     /// `GetOrder` use case.
-    pub async fn get_order(&self, id: OrderId) -> Result<OrderDto, ApplicationError> {
+    ///
+    /// Students may read their own orders. Canteen staff and admins may read
+    /// any order. A student asking for someone else's order receives the same
+    /// not-found error as an unknown id, so the route does not enumerate IDs.
+    pub async fn get_order(
+        &self,
+        principal: &Principal,
+        id: OrderId,
+    ) -> Result<OrderDto, ApplicationError> {
         let order =
             self.orders
                 .find_order_by_id(&id)
@@ -156,30 +191,74 @@ impl OrderService {
                     resource: "order",
                     id: id.to_string(),
                 })?;
+
+        let is_owner = order.student_id() == principal.user_id();
+        let is_staff = principal.has_any_role(&[UserRole::Canteen, UserRole::Admin]);
+        if !is_owner && !is_staff {
+            return Err(ApplicationError::NotFound {
+                resource: "order",
+                id: id.to_string(),
+            });
+        }
+
         Ok(order.into())
     }
 
     /// `ListStudentOrders` use case.
+    ///
+    /// Students list only their own history; the student id comes from the
+    /// principal, never from the command.
     pub async fn list_student_orders(
         &self,
-        student_id: UserId,
+        principal: &Principal,
     ) -> Result<Vec<OrderDto>, ApplicationError> {
-        let orders = self.orders.list_orders_for_student(&student_id).await?;
+        AuthorizationService::require_any_role(principal, &[UserRole::Student])?;
+        let mut orders = self
+            .orders
+            .list_orders_for_student(principal.user_id())
+            .await?;
+        // Newest first, so the student history always starts with the order
+        // they are tracking. Ids break ties when the clock has no resolution.
+        orders.sort_by(|left, right| {
+            right
+                .created_at()
+                .cmp(&left.created_at())
+                .then_with(|| left.id().as_str().cmp(right.id().as_str()))
+        });
         Ok(orders.into_iter().map(Into::into).collect())
     }
 
     /// `ListCanteenOrders` use case.
-    pub async fn list_canteen_orders(&self) -> Result<Vec<OrderDto>, ApplicationError> {
-        let orders = self.orders.list_active_canteen_orders().await?;
-        Ok(orders.into_iter().map(Into::into).collect())
+    pub async fn list_canteen_orders(
+        &self,
+        principal: &Principal,
+    ) -> Result<Vec<OrderDto>, ApplicationError> {
+        AuthorizationService::require_any_role(principal, &[UserRole::Canteen, UserRole::Admin])?;
+        let mut orders = self.orders.list_active_canteen_orders().await?;
+        // The board is a queue: the oldest order is prepared first.
+        orders.sort_by(|left, right| {
+            left.created_at()
+                .cmp(&right.created_at())
+                .then_with(|| left.id().as_str().cmp(right.id().as_str()))
+        });
+        let mut items = Vec::with_capacity(orders.len());
+        for order in orders {
+            items.push(self.with_student_name(order.into()).await);
+        }
+        Ok(items)
     }
 
     /// `ChangeOrderStatus` use case.
+    ///
+    /// Only canteen staff and admins may move an order along the state
+    /// machine; the domain rejects illegal transitions.
     pub async fn change_status(
         &self,
+        principal: &Principal,
         id: OrderId,
         target: OrderStatus,
     ) -> Result<OrderDto, ApplicationError> {
+        AuthorizationService::require_any_role(principal, &[UserRole::Canteen, UserRole::Admin])?;
         let mut order =
             self.orders
                 .find_order_by_id(&id)
@@ -190,6 +269,6 @@ impl OrderService {
                 })?;
         order.change_status(target)?;
         self.orders.save_order(&order).await?;
-        Ok(order.into())
+        Ok(self.with_student_name(order.into()).await)
     }
 }

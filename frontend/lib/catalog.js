@@ -1,5 +1,10 @@
-//! Catálogo: normalização, imagens, tons e carregamento (API → JSON → fallback).
+//! Catálogo: normalização e carregamento.
+//!
+//! A fonte da verdade é a API (`/api/v1/products`). O snapshot
+//! `frontend/data/catalog.json` existe apenas para quando a API está fora do
+//! ar e é regenerado por `scripts/sync-catalog.mjs`; não deve ser editado à mão.
 
+import { apiErrorMessage, apiRequest, isLocalSession } from '../api.js';
 import { readJson, CATALOG_OVERRIDES_KEY } from './storage.js';
 
 export const CATEGORY_LABELS = { snacks: 'Lanche', drinks: 'Bebida', bakery: 'Padaria', sweets: 'Doce', healthy: 'Saudável' };
@@ -9,6 +14,7 @@ const PRODUCT_IMAGES = {
   'pao-de-queijo': '/assets/pao-de-queijo.png',
   'coxinha': '/assets/coxinha.svg',
   'coxinha-frango': '/assets/coxinha.svg',
+  'pastel-carne': '/assets/coxinha.svg',
   'brigadeiro': '/assets/brigadeiro.svg',
   'brownie': '/assets/brigadeiro.svg',
   'bolo-cenoura': '/assets/brigadeiro.svg',
@@ -17,40 +23,22 @@ const PRODUCT_IMAGES = {
   'agua-mineral': '/assets/suco-laranja.png',
   'achocolatado': '/assets/suco-laranja.png',
   'refresco': '/assets/suco-laranja.png',
-  'pastel-carne': '/assets/buns.png',
   'misto-quente': '/assets/buns.png',
   'sanduiche-natural': '/assets/buns.png',
   'salgado-assado': '/assets/buns.png',
   'salada-de-frutas': '/assets/suco-laranja.png',
+  'tapioca-queijo': '/assets/pao-de-queijo.png',
 };
 
-const PRODUCT_DESCRIPTIONS = {
-  'product_brigadeiro': 'Doce de chocolate com granulado.',
-  'product_coxinha': 'Coxinha de frango com massa crocante.',
-  'product_pao_de_queijo': 'Pão de queijo quentinho para o intervalo.',
-  'product_refresco': 'Refresco de limão gelado, 300 ml.',
-};
-
-const fallbackProducts = [
-  { id: 'hamburgao-duplo', name: 'Hamburgão duplo', description: 'Pão, carne, molho e bacon.', price: 900, category: 'Lanche', categoryId: 'snacks', image: '/assets/burger-figma.png', tone: 'cream' },
-  { id: 'pao-de-queijo', name: 'Pão de queijo', description: 'Porção quentinha para o intervalo.', price: 450, category: 'Rápido', categoryId: 'snacks', image: '/assets/pao-de-queijo.png', tone: 'yellow' },
-  { id: 'coxinha', name: 'Coxinha', description: 'Coxinha de frango com recheio cremoso.', price: 900, category: 'Lanche', categoryId: 'snacks', image: '/assets/coxinha.svg', tone: 'peach' },
-  { id: 'suco-laranja', name: 'Suco de laranja', description: '300ml', price: 400, category: 'Bebida', categoryId: 'drinks', image: '/assets/suco-laranja.png', tone: 'white' },
-  { id: 'agua-mineral', name: 'Água mineral', description: 'Garrafa de 500 ml sem gás.', price: 400, category: 'Bebida', categoryId: 'drinks', image: '/assets/suco-laranja.png', tone: 'white' },
-  { id: 'brownie', name: 'Brownie', description: 'Brownie de chocolate com casquinha.', price: 600, category: 'Doce', categoryId: 'sweets', image: '/assets/brigadeiro.svg', tone: 'brown' },
-  { id: 'sanduiche-natural', name: 'Sanduíche natural', description: 'Pão, presunto e queijo, tomate e salada.', price: 600, category: 'Saudável', categoryId: 'healthy', image: '/assets/buns.png', tone: 'cream' },
-  { id: 'salgado-assado', name: 'Salgado assado', description: 'Assado quentinho para o intervalo.', price: 700, category: 'Indisponível', categoryId: 'snacks', image: '/assets/buns.png', tone: 'green', available: false },
-];
-
-export const featuredProducts = [
-  { ...fallbackProducts[0], tag: 'MAIS PEDIDO', tagClass: 'tag-red' },
-  { ...fallbackProducts[1], tag: 'RÁPIDO', tagClass: 'tag-yellow' },
-  { ...fallbackProducts[3], tag: 'BEBIDA', tagClass: 'tag-black' },
+const featuredSlots = [
+  { id: 'product_hamburgao_duplo', tag: 'MAIS PEDIDO', tagClass: 'tag-red' },
+  { id: 'product_pao_de_queijo', tag: 'RÁPIDO', tagClass: 'tag-yellow' },
+  { id: 'product_suco_laranja', tag: 'BEBIDA', tagClass: 'tag-black' },
 ];
 
 function productImage(product) {
   const id = String(product.id || '').toLowerCase();
-  const key = id.replace(/^product_/, '');
+  const key = id.replace(/^product_/, '').replace(/_/g, '-');
   if (PRODUCT_IMAGES[id]) return PRODUCT_IMAGES[id];
   if (PRODUCT_IMAGES[key]) return PRODUCT_IMAGES[key];
 
@@ -58,7 +46,7 @@ function productImage(product) {
   if (/brigadeiro|brownie|bolo|chocolate/.test(text)) return '/assets/brigadeiro.svg';
   if (/coxinha|pastel|salgado/.test(text)) return '/assets/coxinha.svg';
   if (/p[aã]o de queijo|tapioca/.test(text)) return '/assets/pao-de-queijo.png';
-  if (/suco|refresco|lim[aã]o|água|agua|achocolatado|goiaba/.test(text)) return '/assets/suco-laranja.png';
+  if (/suco|refresco|lim[aã]o|água|agua|achocolatado|goiaba|salada de frutas/.test(text)) return '/assets/suco-laranja.png';
   if (/hamburg|burger|x-salada|x-burger/.test(text)) return '/assets/burger-figma.png';
   return '/assets/buns.png';
 }
@@ -79,39 +67,91 @@ export function normalizeProduct(product) {
     ...product,
     category: CATEGORY_LABELS[categoryId] || product.category || 'Lanche',
     categoryId,
-    description: PRODUCT_DESCRIPTIONS[product.id] || product.description,
     image: productImage(product),
     tone: product.tone || productTone(product, categoryId),
   };
 }
 
+/** Escolhe os destaques da landing entre os produtos carregados. */
+export function selectFeaturedProducts(products) {
+  const selected = featuredSlots
+    .map((feature) => {
+      const product = products.find((item) => item.id === feature.id);
+      return product ? { ...product, tag: feature.tag, tagClass: feature.tagClass } : null;
+    })
+    .filter(Boolean);
+  return selected.length ? selected : products.slice(0, 3);
+}
+
 function applyCatalogOverrides(products) {
+  if (!isLocalSession()) return products;
   const overrides = readJson(CATALOG_OVERRIDES_KEY, {});
   return products.map((product) => ({ ...product, ...(overrides[product.id] || {}) }));
 }
 
-export function saveCatalogProduct(product) {
-  const overrides = readJson(CATALOG_OVERRIDES_KEY, {});
-  overrides[product.id] = product;
-  localStorage.setItem(CATALOG_OVERRIDES_KEY, JSON.stringify(overrides));
+function normalizeList(payload) {
+  const items = Array.isArray(payload?.items) ? payload.items : payload?.products;
+  return Array.isArray(items) ? items.map(normalizeProduct) : [];
 }
 
-export async function loadProducts() {
+/**
+ * Carrega o cardápio: API → snapshot offline → lista vazia.
+ *
+ * `includeUnavailable` é usado pelo painel da cantina; a loja do aluno só vê
+ * itens disponíveis, como a própria API já filtra por padrão.
+ */
+export async function loadProducts({ includeUnavailable = false } = {}) {
+  const query = includeUnavailable ? '?include_unavailable=true' : '';
   try {
-    const response = await fetch('/api/v1/products');
+    const response = await fetch(`/api/v1/products${query}`);
     if (!response.ok) throw new Error('catalog unavailable');
-    const payload = await response.json();
-    if (!Array.isArray(payload.items) || !payload.items.length) throw new Error('empty catalog');
-    return applyCatalogOverrides(payload.items.map(normalizeProduct));
+    const products = normalizeList(await response.json());
+    if (!products.length) throw new Error('empty catalog');
+    return applyCatalogOverrides(products);
   } catch {
     try {
       const response = await fetch('/data/catalog.json');
       if (!response.ok) throw new Error('local catalog unavailable');
-      const payload = await response.json();
-      if (!Array.isArray(payload.products) || !payload.products.length) throw new Error('empty local catalog');
-      return applyCatalogOverrides(payload.products.map(normalizeProduct));
+      const products = normalizeList(await response.json())
+        .filter((product) => includeUnavailable || product.available !== false);
+      if (!products.length) throw new Error('empty local catalog');
+      return applyCatalogOverrides(products);
     } catch {
-      return applyCatalogOverrides(fallbackProducts);
+      return [];
     }
   }
+}
+
+/**
+ * Salva um item do cardápio.
+ *
+ * Sessões de demonstração (token `local:`) guardam o override no navegador;
+ * sessões reais gravam na API, que é a fonte da verdade.
+ */
+export async function updateCatalogProduct(product) {
+  if (isLocalSession()) {
+    const overrides = readJson(CATALOG_OVERRIDES_KEY, {});
+    overrides[product.id] = product;
+    localStorage.setItem(CATALOG_OVERRIDES_KEY, JSON.stringify(overrides));
+    return product;
+  }
+
+  const response = await apiRequest(`/api/v1/products/${encodeURIComponent(product.id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      name: product.name,
+      description: product.description,
+      price: product.price,
+      category_id: `category_${product.categoryId}`,
+    }),
+  });
+  if (!response.ok) throw new Error(await apiErrorMessage(response, 'Não foi possível salvar o item.'));
+
+  const availability = await apiRequest(`/api/v1/products/${encodeURIComponent(product.id)}/availability`, {
+    method: 'PATCH',
+    body: JSON.stringify({ available: product.available !== false }),
+  });
+  if (!availability.ok) throw new Error(await apiErrorMessage(availability, 'Não foi possível atualizar a disponibilidade.'));
+
+  return normalizeProduct(await availability.json());
 }

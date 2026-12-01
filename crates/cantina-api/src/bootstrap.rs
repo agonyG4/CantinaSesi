@@ -53,6 +53,7 @@ pub fn build_state(repositories: InMemoryRepositories, config: &Config) -> AppSt
         Arc::new(OrderService::new(
             repositories.orders.clone(),
             repositories.products.clone(),
+            repositories.users.clone(),
             ids,
             pickup_codes,
             clock,

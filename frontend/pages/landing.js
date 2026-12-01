@@ -3,14 +3,17 @@
 import { getAccessToken } from '../api.js';
 import { bindAddButtons } from '../lib/cart.js';
 import { productCard } from '../lib/cards.js';
-import { featuredProducts } from '../lib/catalog.js';
+import { loadProducts, selectFeaturedProducts } from '../lib/catalog.js';
 import { createNavbar } from '../navbar.js';
 
-function renderFeaturedProducts() {
+async function renderFeaturedProducts() {
   const grid = document.querySelector('#featured-products');
   if (!grid) return;
-  grid.innerHTML = featuredProducts.map((product) => productCard(product, { featured: true })).join('');
-  bindAddButtons(grid, featuredProducts);
+  const featured = selectFeaturedProducts(await loadProducts());
+  grid.innerHTML = featured.length
+    ? featured.map((product) => productCard(product, { featured: true })).join('')
+    : '<p class="empty-note">Cardápio indisponível no momento.</p>';
+  bindAddButtons(grid, featured);
 }
 
 export function initLanding() {

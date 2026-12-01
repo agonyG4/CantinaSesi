@@ -41,9 +41,9 @@ Response `200`:
     {
       "id": "product_brigadeiro",
       "name": "Brigadeiro",
-      "description": "Chocolate truffle, school classic",
-      "price": 500,
-      "category_id": "category_snacks",
+      "description": "Doce brasileiro de chocolate com granulado.",
+      "price": 250,
+      "category_id": "category_sweets",
       "available": true
     }
   ]
@@ -83,9 +83,9 @@ Response `200`:
 {
   "id": "product_brigadeiro",
   "name": "Brigadeiro",
-  "description": "Chocolate truffle, school classic",
-  "price": 500,
-  "category_id": "category_snacks",
+  "description": "Doce brasileiro de chocolate com granulado.",
+  "price": 250,
+  "category_id": "category_sweets",
   "available": true
 }
 ```

@@ -7,7 +7,7 @@ import { clearCart, saveCart, bindAddButtons } from '../lib/cart.js';
 import { readCart } from '../lib/cart-storage.js';
 import { loadProducts } from '../lib/catalog.js';
 import { money } from '../lib/format.js';
-import { createLocalOrder, orderIdLabel, saveCurrentOrder } from '../lib/orders.js';
+import { createLocalOrder, saveCurrentOrder } from '../lib/orders.js';
 import { PAYMENT_KEY } from '../lib/storage.js';
 import { openLoginModal } from '../login-modal.js';
 
@@ -89,7 +89,7 @@ export async function renderCart() {
       clearCart();
       refresh();
       feedback.dataset.state = 'success';
-      feedback.textContent = `${isLocalSession() ? 'Pedido registrado' : 'Pedido enviado para a cantina'}: ${orderIdLabel(order.id)}. Retire com o código ${order.pickup_code}. Pagamento: ${payment === 'pix' ? 'Pix' : 'cartão'}.`;
+      feedback.textContent = `${isLocalSession() ? 'Pedido registrado' : 'Pedido enviado para a cantina'}. Retire com o código ${order.pickup_code}. Pagamento: ${payment === 'pix' ? 'Pix' : 'cartão'}.`;
     } catch (error) {
       feedback.dataset.state = 'error';
       feedback.textContent = error.message || 'Não foi possível enviar o pedido.';

@@ -1,22 +1,20 @@
 //! Order endpoints.
 
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, Request, State};
+use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::get;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use cantina_application::auth::AuthorizationService;
 use cantina_application::orders::{CreateOrderCommand, OrderItemInput};
-use cantina_core::orders::OrderId;
 use cantina_core::catalog::ProductId;
-use cantina_core::users::UserRole;
+use cantina_core::orders::OrderId;
 
 use super::auth::{AuthenticatedSession, RequestId};
-use crate::error::{ApiError, ErrorResponse, extract_request_id};
+use crate::error::{ApiError, ErrorResponse};
 use crate::state::AppState;
 
 /// HTTP representation of an order line.
@@ -48,6 +46,9 @@ pub struct OrderResponse {
     total: u64,
     pickup_code: String,
     student_id: String,
+    /// Display name of the student, resolved for the cafeteria staff.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    student_name: Option<String>,
     items: Vec<OrderItemResponse>,
 }
 
@@ -59,9 +60,16 @@ impl From<cantina_application::orders::OrderDto> for OrderResponse {
             total: dto.total,
             pickup_code: dto.pickup_code.to_string(),
             student_id: dto.student_id.to_string(),
+            student_name: dto.student_name,
             items: dto.items.into_iter().map(OrderItemResponse::from).collect(),
         }
     }
+}
+
+/// Envelope for the student order history.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OrderListResponse {
+    items: Vec<OrderResponse>,
 }
 
 /// A product line submitted by a student at checkout.
@@ -75,6 +83,36 @@ pub struct CreateOrderItemRequest {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateOrderRequest {
     pub items: Vec<CreateOrderItemRequest>,
+}
+
+/// `GET /api/v1/orders`
+///
+/// Students list their own order history; canteen staff and admins use the
+/// canteen board instead.
+#[utoipa::path(
+    get,
+    path = "/api/v1/orders",
+    security(("auth_bearer" = [])),
+    responses(
+        (status = 200, description = "Orders created by the authenticated student", body = OrderListResponse),
+        (status = 401, description = "Authentication required or invalid token", body = ErrorResponse),
+        (status = 403, description = "Only student accounts have an order history", body = ErrorResponse),
+    ),
+)]
+async fn list_orders(
+    State(state): State<AppState>,
+    RequestId(request_id): RequestId,
+    AuthenticatedSession(context): AuthenticatedSession,
+) -> Result<Json<OrderListResponse>, ApiError> {
+    let orders = state
+        .orders
+        .list_student_orders(&context.principal)
+        .await
+        .map_err(|err| ApiError::from(err).with_request_id(request_id))?;
+
+    Ok(Json(OrderListResponse {
+        items: orders.into_iter().map(OrderResponse::from).collect(),
+    }))
 }
 
 /// `POST /api/v1/orders`
@@ -100,26 +138,25 @@ async fn create_order(
     AuthenticatedSession(context): AuthenticatedSession,
     payload: Result<Json<CreateOrderRequest>, JsonRejection>,
 ) -> Result<Response, ApiError> {
-    AuthorizationService::require_any_role(&context.principal, &[UserRole::Student])
-        .map_err(|err| ApiError::from(err).with_request_id(request_id.clone()))?;
-
     let Json(payload) = payload
         .map_err(|_| ApiError::invalid_request_body())
         .map_err(|err| err.with_request_id(request_id.clone()))?;
 
     let order = state
         .orders
-        .create_order(CreateOrderCommand {
-            student_id: context.principal.user_id().clone(),
-            items: payload
-                .items
-                .into_iter()
-                .map(|item| OrderItemInput {
-                    product_id: ProductId::new(item.product_id),
-                    quantity: item.quantity,
-                })
-                .collect(),
-        })
+        .create_order(
+            &context.principal,
+            CreateOrderCommand {
+                items: payload
+                    .items
+                    .into_iter()
+                    .map(|item| OrderItemInput {
+                        product_id: ProductId::new(item.product_id),
+                        quantity: item.quantity,
+                    })
+                    .collect(),
+            },
+        )
         .await
         .map_err(|err| ApiError::from(err).with_request_id(request_id))?;
 
@@ -134,23 +171,40 @@ async fn create_order(
 }
 
 /// `GET /api/v1/orders/{id}`
+///
+/// Students may only read their own orders; canteen staff and admins may read
+/// any order.
+#[utoipa::path(
+    get,
+    path = "/api/v1/orders/{id}",
+    security(("auth_bearer" = [])),
+    params(("id" = String, Path, description = "Order identifier")),
+    responses(
+        (status = 200, description = "Order details", body = OrderResponse),
+        (status = 401, description = "Authentication required or invalid token", body = ErrorResponse),
+        (status = 403, description = "The authenticated user may not read this order", body = ErrorResponse),
+        (status = 404, description = "Order not found", body = ErrorResponse),
+    ),
+)]
 async fn get_order(
     State(state): State<AppState>,
     Path(id): Path<String>,
-    request: Request,
+    RequestId(request_id): RequestId,
+    AuthenticatedSession(context): AuthenticatedSession,
 ) -> Result<Json<OrderResponse>, ApiError> {
-    state
+    let order = state
         .orders
-        .get_order(OrderId::new(id))
+        .get_order(&context.principal, OrderId::new(id))
         .await
-        .map(|order| Json(order.into()))
-        .map_err(|err| ApiError::from(err).with_request_id(extract_request_id(&request)))
+        .map_err(|err| ApiError::from(err).with_request_id(request_id))?;
+
+    Ok(Json(order.into()))
 }
 
 /// Prepares the orders router.
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/", post(create_order))
+        .route("/", get(list_orders).post(create_order))
         .route("/{id}", get(get_order))
         .layer(axum::extract::DefaultBodyLimit::max(32 * 1024))
 }

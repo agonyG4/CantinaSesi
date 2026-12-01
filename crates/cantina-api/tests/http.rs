@@ -93,6 +93,7 @@ async fn failing_router() -> axum::Router<()> {
         Arc::new(OrderService::new(
             repositories.orders.clone(),
             Arc::new(FailingProductRepository),
+            repositories.users.clone(),
             ids,
             pickup_codes,
             clock,
@@ -346,7 +347,7 @@ async fn seeded_product_is_returned() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(json["id"], "product_brigadeiro");
     assert_eq!(json["name"], "Brigadeiro");
-    assert_eq!(json["price"], 500);
+    assert_eq!(json["price"], 250);
     assert_eq!(json["available"], true);
 }
 
@@ -367,7 +368,10 @@ async fn missing_product_returns_centralized_error() {
 
 #[tokio::test]
 async fn missing_order_returns_centralized_error() {
-    let (status, _, json) = get("/api/v1/orders/order_missing").await;
+    let router = router().await;
+    let token = student_token(&router).await;
+    let (status, _, json) =
+        authed_request(&router, "GET", "/api/v1/orders/order_missing", &token, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(json["error"]["code"], "NOT_FOUND");
 }
@@ -393,7 +397,7 @@ async fn product_list_returns_only_available_products() {
     let (status, _, json) = get("/api/v1/products").await;
     assert_eq!(status, StatusCode::OK);
     let items = json["items"].as_array().unwrap();
-    assert_eq!(items.len(), 4, "seed has 4 available products");
+    assert_eq!(items.len(), 13, "seed has 13 available products");
     for item in items {
         assert_eq!(item["available"], true);
     }
@@ -404,7 +408,7 @@ async fn product_list_can_include_unavailable_products() {
     let (status, _, json) = get("/api/v1/products?include_unavailable=true").await;
     assert_eq!(status, StatusCode::OK);
     let items = json["items"].as_array().unwrap();
-    assert_eq!(items.len(), 5, "seed has 5 products in total");
+    assert_eq!(items.len(), 14, "seed has 14 products in total");
     assert!(items.iter().any(|item| item["available"] == false));
 }
 
@@ -413,8 +417,12 @@ async fn product_list_filters_by_category() {
     let (status, _, json) = get("/api/v1/products?category_id=category_drinks").await;
     assert_eq!(status, StatusCode::OK);
     let items = json["items"].as_array().unwrap();
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["id"], "product_refresco");
+    assert_eq!(items.len(), 4);
+    assert!(
+        items
+            .iter()
+            .any(|item| item["id"] == "product_suco_laranja")
+    );
 }
 
 #[tokio::test]
@@ -429,7 +437,7 @@ async fn product_list_searches_by_name() {
 #[tokio::test]
 async fn product_list_combines_filters() {
     let (status, _, json) =
-        get("/api/v1/products?category_id=category_snacks&search=queijo&include_unavailable=true")
+        get("/api/v1/products?category_id=category_snacks&search=tapioca&include_unavailable=true")
             .await;
     assert_eq!(status, StatusCode::OK);
     let items = json["items"].as_array().unwrap();
@@ -438,7 +446,7 @@ async fn product_list_combines_filters() {
         1,
         "category, search and availability filters must all apply"
     );
-    assert_eq!(items[0]["id"], "product_pastel");
+    assert_eq!(items[0]["id"], "product_tapioca");
 }
 
 #[tokio::test]
@@ -468,11 +476,20 @@ async fn product_list_is_sorted_by_name() {
     assert_eq!(
         names,
         vec![
+            "Achocolatado",
+            "Bolo de cenoura",
             "Brigadeiro",
-            "Coxinha",
-            "Pastel de queijo",
+            "Coxinha de frango",
+            "Hamburgão duplo",
+            "Misto quente",
+            "Pastel de carne",
             "Pão de queijo",
-            "Refresco de limão"
+            "Salada de frutas",
+            "Sanduíche natural",
+            "Suco de goiaba",
+            "Suco de laranja",
+            "Tapioca de queijo",
+            "Água mineral"
         ]
     );
 }
@@ -497,12 +514,15 @@ async fn category_list_returns_envelope() {
     let (status, _, json) = get("/api/v1/categories").await;
     assert_eq!(status, StatusCode::OK);
     let items = json["items"].as_array().unwrap();
-    assert_eq!(items.len(), 3, "seed has 3 categories");
+    assert_eq!(items.len(), 5, "seed has 5 categories");
     let names: Vec<&str> = items
         .iter()
         .map(|item| item["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, vec!["Drinks", "Padaria", "Snacks"]);
+    assert_eq!(
+        names,
+        vec!["Bakery", "Drinks", "Healthy", "Snacks", "Sweets"]
+    );
 }
 
 #[tokio::test]
@@ -1410,7 +1430,10 @@ async fn canteen_can_update_a_product_over_http() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(json["name"], "Coxinha grande");
     assert_eq!(json["price"], 900);
-    assert_eq!(json["description"], "Fried shredded-chicken pastry");
+    assert_eq!(
+        json["description"],
+        "Massa crocante com recheio cremoso de frango."
+    );
 }
 
 #[tokio::test]
@@ -1674,4 +1697,262 @@ async fn public_reads_remain_public_and_json() {
 
     let (status, _, _) = get("/api/v1/categories").await;
     assert_eq!(status, StatusCode::OK);
+}
+
+/// Creates one order for the seeded student and returns the created payload.
+async fn create_student_order(router: &axum::Router<()>, token: &str) -> Value {
+    let (status, _, created) = authed_request(
+        router,
+        "POST",
+        "/api/v1/orders",
+        token,
+        Some(serde_json::json!({
+            "items": [{ "product_id": "product_brigadeiro", "quantity": 2 }]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "order creation must succeed");
+    created
+}
+
+#[tokio::test]
+async fn student_order_appears_on_the_canteen_board() {
+    let router = router().await;
+    let student = student_token(&router).await;
+    let canteen = canteen_token(&router).await;
+
+    let created = create_student_order(&router, &student).await;
+    assert_eq!(created["status"], "pending");
+    assert_eq!(created["total"], 500);
+    assert_eq!(created["items"][0]["product_name"], "Brigadeiro");
+    assert!(created["pickup_code"].as_str().unwrap().len() >= 4);
+
+    let (status, _, json) = authenticated_get(&router, "/api/v1/canteen/orders", &canteen).await;
+    assert_eq!(status, StatusCode::OK);
+    let items = json["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["id"], created["id"]);
+    assert_eq!(items[0]["status"], "pending");
+    assert_eq!(items[0]["student_id"], "user_student_1");
+    assert_eq!(
+        items[0]["student_name"], "Ana Souza",
+        "the board resolves the student display name"
+    );
+}
+
+#[tokio::test]
+async fn canteen_advances_status_and_student_sees_the_update() {
+    let router = router().await;
+    let student = student_token(&router).await;
+    let canteen = canteen_token(&router).await;
+    let created = create_student_order(&router, &student).await;
+    let uri = format!(
+        "/api/v1/canteen/orders/{}/status",
+        created["id"].as_str().unwrap()
+    );
+
+    for expected in ["confirmed", "preparing", "ready"] {
+        let (status, _, json) = authed_request(
+            &router,
+            "PATCH",
+            &uri,
+            &canteen,
+            Some(serde_json::json!({ "status": expected })),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "transition to {expected} must succeed"
+        );
+        assert_eq!(json["status"], expected);
+        assert_eq!(json["student_name"], "Ana Souza");
+    }
+
+    let (status, _, json) = authenticated_get(
+        &router,
+        &format!("/api/v1/orders/{}", created["id"].as_str().unwrap()),
+        &student,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        json["status"], "ready",
+        "the student tracking sees the change"
+    );
+}
+
+#[tokio::test]
+async fn delivered_order_leaves_the_canteen_board() {
+    let router = router().await;
+    let student = student_token(&router).await;
+    let canteen = canteen_token(&router).await;
+    let created = create_student_order(&router, &student).await;
+    let uri = format!(
+        "/api/v1/canteen/orders/{}/status",
+        created["id"].as_str().unwrap()
+    );
+
+    for target in ["confirmed", "preparing", "ready", "delivered"] {
+        let (status, _, _) = authed_request(
+            &router,
+            "PATCH",
+            &uri,
+            &canteen,
+            Some(serde_json::json!({ "status": target })),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "transition to {target} must succeed"
+        );
+    }
+
+    let (status, _, json) = authenticated_get(&router, "/api/v1/canteen/orders", &canteen).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        json["items"].as_array().unwrap().is_empty(),
+        "delivered orders are no longer active"
+    );
+}
+
+#[tokio::test]
+async fn canteen_rejects_an_invalid_status_transition() {
+    let router = router().await;
+    let student = student_token(&router).await;
+    let canteen = canteen_token(&router).await;
+    let created = create_student_order(&router, &student).await;
+    let uri = format!(
+        "/api/v1/canteen/orders/{}/status",
+        created["id"].as_str().unwrap()
+    );
+
+    let (status, _, json) = authed_request(
+        &router,
+        "PATCH",
+        &uri,
+        &canteen,
+        Some(serde_json::json!({ "status": "delivered" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(json["error"]["code"], "INVALID_STATUS_TRANSITION");
+}
+
+#[tokio::test]
+async fn canteen_rejects_an_unknown_status_value() {
+    let router = router().await;
+    let student = student_token(&router).await;
+    let canteen = canteen_token(&router).await;
+    let created = create_student_order(&router, &student).await;
+    let uri = format!(
+        "/api/v1/canteen/orders/{}/status",
+        created["id"].as_str().unwrap()
+    );
+
+    let (status, _, json) = authed_request(
+        &router,
+        "PATCH",
+        &uri,
+        &canteen,
+        Some(serde_json::json!({ "status": "flying" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(json["error"]["code"], "INVALID_ORDER_STATUS");
+}
+
+#[tokio::test]
+async fn students_cannot_use_the_canteen_board() {
+    let router = router().await;
+    let student = student_token(&router).await;
+
+    let (status, _, json) = authenticated_get(&router, "/api/v1/canteen/orders", &student).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(json["error"]["code"], "FORBIDDEN");
+}
+
+#[tokio::test]
+async fn canteen_staff_cannot_create_orders() {
+    let router = router().await;
+    let canteen = canteen_token(&router).await;
+
+    let (status, _, json) = authed_request(
+        &router,
+        "POST",
+        "/api/v1/orders",
+        &canteen,
+        Some(serde_json::json!({
+            "items": [{ "product_id": "product_brigadeiro", "quantity": 1 }]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(json["error"]["code"], "FORBIDDEN");
+}
+
+#[tokio::test]
+async fn student_lists_their_own_order_history() {
+    let router = router().await;
+    let student = student_token(&router).await;
+    let first = create_student_order(&router, &student).await;
+    let second = create_student_order(&router, &student).await;
+
+    let (status, _, json) = authenticated_get(&router, "/api/v1/orders", &student).await;
+    assert_eq!(status, StatusCode::OK);
+    let items = json["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    let ids: Vec<&str> = items
+        .iter()
+        .map(|item| item["id"].as_str().unwrap())
+        .collect();
+    assert!(ids.contains(&first["id"].as_str().unwrap()));
+    assert!(ids.contains(&second["id"].as_str().unwrap()));
+    assert!(
+        items
+            .iter()
+            .all(|item| item["student_id"] == "user_student_1"),
+        "the history only contains the caller's orders"
+    );
+}
+
+#[tokio::test]
+async fn canteen_staff_cannot_list_a_student_history() {
+    let router = router().await;
+    let canteen = canteen_token(&router).await;
+
+    let (status, _, json) = authenticated_get(&router, "/api/v1/orders", &canteen).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(json["error"]["code"], "FORBIDDEN");
+}
+
+#[tokio::test]
+async fn order_reads_require_authentication() {
+    let router = router().await;
+    let (status, _, json) = get_from(&router, "/api/v1/orders/order_any").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(json["error"]["code"], "AUTHENTICATION_REQUIRED");
+
+    let (status, _, json) = get_from(&router, "/api/v1/orders").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(json["error"]["code"], "AUTHENTICATION_REQUIRED");
+
+    let (status, _, json) = get_from(&router, "/api/v1/canteen/orders").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(json["error"]["code"], "AUTHENTICATION_REQUIRED");
+}
+
+#[tokio::test]
+async fn canteen_endpoints_are_documented() {
+    let (status, _, json) = get("/api/openapi.json").await;
+    assert_eq!(status, StatusCode::OK);
+    let paths = json["paths"].as_object().unwrap();
+    assert!(paths.contains_key("/api/v1/orders"));
+    assert!(paths.contains_key("/api/v1/orders/{id}"));
+    assert!(paths.contains_key("/api/v1/canteen/orders"));
+    assert!(paths.contains_key("/api/v1/canteen/orders/{id}/status"));
+    let schemas = json["components"]["schemas"].as_object().unwrap();
+    assert!(schemas.contains_key("OrderResponse"));
+    assert!(schemas.contains_key("CanteenOrderListResponse"));
 }

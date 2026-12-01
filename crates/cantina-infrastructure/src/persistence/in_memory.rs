@@ -287,52 +287,137 @@ impl InMemoryRepositories {
             .insert(seed_category("category_drinks", "Drinks"))?;
         repos
             .categories
-            .insert(seed_category("category_bakery", "Padaria"))?;
+            .insert(seed_category("category_bakery", "Bakery"))?;
+        repos
+            .categories
+            .insert(seed_category("category_sweets", "Sweets"))?;
+        repos
+            .categories
+            .insert(seed_category("category_healthy", "Healthy"))?;
 
-        repos.products.insert(seed_product(
-            "product_brigadeiro",
-            "Brigadeiro",
-            "Chocolate truffle, school classic",
-            500,
-            "category_snacks",
-            true,
-        ))?;
-
-        repos.products.insert(seed_product(
-            "product_coxinha",
-            "Coxinha",
-            "Fried shredded-chicken pastry",
-            750,
-            "category_snacks",
-            true,
-        ))?;
-
-        repos.products.insert(seed_product(
-            "product_refresco",
-            "Refresco de limão",
-            "Fresh lemonade",
-            300,
-            "category_drinks",
-            true,
-        ))?;
-
-        repos.products.insert(seed_product(
-            "product_pao_de_queijo",
-            "Pão de queijo",
-            "Baked cheese bread",
-            350,
-            "category_bakery",
-            true,
-        ))?;
-
-        repos.products.insert(seed_product(
-            "product_pastel",
-            "Pastel de queijo",
-            "Cheese pastry, temporarily unavailable",
-            600,
-            "category_snacks",
-            false,
-        ))?;
+        for (id, name, description, price, category, available) in [
+            (
+                "product_hamburgao_duplo",
+                "Hamburgão duplo",
+                "Pão macio, dois hambúrgueres, queijo e molho da casa.",
+                900,
+                "category_snacks",
+                true,
+            ),
+            (
+                "product_coxinha",
+                "Coxinha de frango",
+                "Massa crocante com recheio cremoso de frango.",
+                650,
+                "category_snacks",
+                true,
+            ),
+            (
+                "product_pao_de_queijo",
+                "Pão de queijo",
+                "Porção quentinha com aquele sabor mineiro.",
+                450,
+                "category_bakery",
+                true,
+            ),
+            (
+                "product_pastel",
+                "Pastel de carne",
+                "Pastel sequinho recheado com carne temperada, temporariamente indisponível.",
+                700,
+                "category_snacks",
+                false,
+            ),
+            (
+                "product_misto_quente",
+                "Misto quente",
+                "Pão tostado com presunto e queijo derretido.",
+                600,
+                "category_snacks",
+                true,
+            ),
+            (
+                "product_tapioca",
+                "Tapioca de queijo",
+                "Tapioca preparada na hora com queijo branco.",
+                550,
+                "category_snacks",
+                true,
+            ),
+            (
+                "product_suco_laranja",
+                "Suco de laranja",
+                "Suco natural gelado, 300 ml.",
+                400,
+                "category_drinks",
+                true,
+            ),
+            (
+                "product_suco_goiaba",
+                "Suco de goiaba",
+                "Bebida de goiaba gelada, 300 ml.",
+                400,
+                "category_drinks",
+                true,
+            ),
+            (
+                "product_agua_mineral",
+                "Água mineral",
+                "Garrafa de 500 ml sem gás.",
+                300,
+                "category_drinks",
+                true,
+            ),
+            (
+                "product_achocolatado",
+                "Achocolatado",
+                "Bebida láctea de chocolate, 200 ml.",
+                350,
+                "category_drinks",
+                true,
+            ),
+            (
+                "product_bolo_cenoura",
+                "Bolo de cenoura",
+                "Fatia fofinha com cobertura de chocolate.",
+                500,
+                "category_sweets",
+                true,
+            ),
+            (
+                "product_brigadeiro",
+                "Brigadeiro",
+                "Doce brasileiro de chocolate com granulado.",
+                250,
+                "category_sweets",
+                true,
+            ),
+            (
+                "product_salada_frutas",
+                "Salada de frutas",
+                "Mix gelado de frutas da estação.",
+                550,
+                "category_healthy",
+                true,
+            ),
+            (
+                "product_sanduiche_natural",
+                "Sanduíche natural",
+                "Pão integral, frango, queijo, tomate e salada.",
+                700,
+                "category_healthy",
+                true,
+            ),
+        ] {
+            repos.products.insert(seed_product(
+                id,
+                name,
+                description,
+                price,
+                category,
+                available,
+            ))?;
+        }
 
         repos
             .insert_demo_user(

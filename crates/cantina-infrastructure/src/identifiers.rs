@@ -63,28 +63,25 @@ impl IdGenerator for Generator {
 const PICKUP_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const PICKUP_LENGTH: usize = 4;
 
-/// Generates deterministic 4-character pickup codes like `A7F2`.
-pub struct DefaultPickupCodeGenerator {
-    counter: AtomicU64,
-}
+/// Generates random 4-character pickup codes like `A7F2`.
+///
+/// Codes are drawn from the OS random source so two cafeterias (or two runs
+/// of the same server) never hand out the same sequence.
+pub struct DefaultPickupCodeGenerator;
 
 impl DefaultPickupCodeGenerator {
     /// Creates a pickup-code generator.
     pub fn new() -> Self {
-        Self {
-            counter: AtomicU64::new(0),
-        }
+        Self
     }
 
     fn generate_code(&self) -> String {
-        let mut value = self.counter.fetch_add(1, Ordering::Relaxed);
-        let mut code = String::with_capacity(PICKUP_LENGTH);
-        for _ in 0..PICKUP_LENGTH {
-            let index = (value % PICKUP_ALPHABET.len() as u64) as usize;
-            code.push(char::from(PICKUP_ALPHABET[index]));
-            value /= PICKUP_ALPHABET.len() as u64;
-        }
-        code
+        let mut bytes = [0u8; PICKUP_LENGTH];
+        getrandom::getrandom(&mut bytes).expect("OS randomness must be available");
+        bytes
+            .iter()
+            .map(|byte| char::from(PICKUP_ALPHABET[*byte as usize % PICKUP_ALPHABET.len()]))
+            .collect()
     }
 }
 
@@ -104,7 +101,7 @@ impl PickupCodeGenerator for DefaultPickupCodeGenerator {
 mod tests {
     use cantina_application::ports::{IdGenerator, PickupCodeGenerator};
 
-    use super::{DefaultPickupCodeGenerator, Generator};
+    use super::{DefaultPickupCodeGenerator, Generator, PICKUP_ALPHABET};
 
     #[test]
     fn generates_prefixed_order_ids() {
@@ -120,6 +117,21 @@ mod tests {
         for _ in 0..100 {
             let code = generator.generate();
             assert_eq!(code.as_str().len(), 4);
+            assert!(
+                code.as_str()
+                    .bytes()
+                    .all(|byte| PICKUP_ALPHABET.contains(&byte))
+            );
         }
+    }
+
+    #[test]
+    fn pickup_codes_do_not_repeat_the_same_sequence() {
+        let generator = DefaultPickupCodeGenerator::new();
+        let codes: Vec<String> = (0..32).map(|_| generator.generate().to_string()).collect();
+        assert!(
+            codes.iter().any(|code| code != &codes[0]),
+            "random codes must not be a fixed sequence"
+        );
     }
 }

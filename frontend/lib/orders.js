@@ -22,14 +22,32 @@ export function orderStatusLabel(status) {
   return (orderStatusLabels[status] || orderStatusLabels.pending).toUpperCase();
 }
 
-export function statusOptions(currentStatus) {
-  return orderStatuses
-    .map(([value, label]) => `<option value="${value}" ${value === currentStatus ? 'selected' : ''}>${label}</option>`)
+const allowedTransitions = {
+  pending: ['confirmed', 'cancelled'],
+  confirmed: ['preparing', 'cancelled'],
+  preparing: ['ready'],
+  ready: ['delivered'],
+  delivered: [],
+  cancelled: [],
+};
+
+/**
+ * Opções do painel da cantina: o status atual (somente leitura) seguido dos
+ * próximos status que a API aceita. Transições inválidas seriam recusadas com
+ * 409, então nem aparecem.
+ */
+export function nextStatusOptions(currentStatus) {
+  const currentLabel = orderStatusLabels[currentStatus] || 'Status atual';
+  const next = (allowedTransitions[currentStatus] || [])
+    .map((value) => `<option value="${value}">${orderStatusLabels[value]}</option>`)
     .join('');
+  return `<option value="" selected disabled>${currentLabel}</option>${next}`;
 }
 
-export function orderIdLabel(id) {
-  const value = String(id || '');
+export function orderIdLabel(order) {
+  const pickupCode = order && typeof order === 'object' ? order.pickup_code : null;
+  if (pickupCode) return `Pedido ${pickupCode}`;
+  const value = String(order && typeof order === 'object' ? order.id || '' : order || '');
   if (!value) return '#—';
   if (value.startsWith('#')) return value;
   const local = value.match(/^local-order-(\d+)$/);
