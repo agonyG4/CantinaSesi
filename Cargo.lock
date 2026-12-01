@@ -234,6 +234,7 @@ dependencies = [
  "async-trait",
  "cantina-core",
  "secrecy",
+ "subtle",
  "thiserror",
  "tokio",
 ]
@@ -257,6 +258,9 @@ dependencies = [
 [[package]]
 name = "cantina-core"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "cantina-infrastructure"
@@ -269,7 +273,10 @@ dependencies = [
  "cantina-core",
  "getrandom 0.2.17",
  "secrecy",
+ "serde",
+ "serde_json",
  "sha2",
+ "tempfile",
  "thiserror",
  "tokio",
 ]

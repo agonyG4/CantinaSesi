@@ -1,8 +1,4 @@
-//! Minimal in-memory repository adapters.
-//!
-//! These exist only so the API can start, tests can run, and dependency
-//! injection is demonstrated. A real database is intentionally out of scope
-//! for the foundation. All adapters implement the application-owned ports.
+//! Repository adapters with in-memory reads and optional on-disk snapshots.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -18,18 +14,27 @@ use cantina_core::catalog::{Category, CategoryId, Product, ProductId};
 use cantina_core::orders::{Order, OrderId};
 use cantina_core::users::{User, UserId, UserRole, UserStatus};
 
-use super::{InMemoryCredentialRepository, InMemorySessionRepository, Store, lock_store};
+use super::snapshot::{DataDirectory, Snapshot};
+use super::{
+    InMemoryCredentialRepository, InMemorySessionRepository, Store, StudentAccounts, lock_store,
+};
 
 /// In-memory adapter for the `UserRepository` port.
 pub struct InMemoryUserRepository {
     users: Store<User>,
+    pub(super) students: Arc<StudentAccounts>,
 }
 
 impl InMemoryUserRepository {
     /// Creates an empty in-memory user repository.
     pub fn new() -> Self {
+        Self::with_students(Arc::default())
+    }
+
+    pub(super) fn with_students(students: Arc<StudentAccounts>) -> Self {
         Self {
             users: Mutex::new(HashMap::new()),
+            students,
         }
     }
 
@@ -49,34 +54,43 @@ impl Default for InMemoryUserRepository {
 #[async_trait]
 impl UserRepository for InMemoryUserRepository {
     async fn find_user_by_id(&self, id: &UserId) -> Result<Option<User>, RepositoryError> {
-        Ok(lock_store(&self.users)?.get(id.as_str()).cloned())
+        let user = lock_store(&self.users)?.get(id.as_str()).cloned();
+        match user {
+            Some(user) => Ok(Some(user)),
+            None => self.students.find_user(id),
+        }
     }
 
     async fn find_user_by_email(&self, email: &str) -> Result<Option<User>, RepositoryError> {
-        Ok(lock_store(&self.users)?
+        let user = lock_store(&self.users)?
             .values()
             .find(|user| user.email() == email)
-            .cloned())
+            .cloned();
+        match user {
+            Some(user) => Ok(Some(user)),
+            None => self.students.find_by_email(email),
+        }
     }
 }
 
 /// In-memory adapter for the `ProductRepository` port.
 pub struct InMemoryProductRepository {
-    products: Store<Product>,
+    products: Snapshot<Product>,
 }
 
 impl InMemoryProductRepository {
     /// Creates an empty in-memory product repository.
     pub fn new() -> Self {
         Self {
-            products: Mutex::new(HashMap::new()),
+            products: Snapshot::default(),
         }
     }
 
     /// Inserts or replaces a product.
     pub fn insert(&self, product: Product) -> Result<(), RepositoryError> {
-        lock_store(&self.products)?.insert(product.id().as_str().to_string(), product);
-        Ok(())
+        let mut records = self.products.lock()?;
+        self.products
+            .put(&mut records, product.id().as_str().to_string(), product)
     }
 }
 
@@ -89,51 +103,58 @@ impl Default for InMemoryProductRepository {
 #[async_trait]
 impl ProductRepository for InMemoryProductRepository {
     async fn find_product_by_id(&self, id: &ProductId) -> Result<Option<Product>, RepositoryError> {
-        Ok(lock_store(&self.products)?.get(id.as_str()).cloned())
+        Ok(self.products.lock()?.get(id.as_str()).cloned())
     }
 
     async fn list_products(&self) -> Result<Vec<Product>, RepositoryError> {
-        Ok(lock_store(&self.products)?.values().cloned().collect())
+        Ok(self.products.lock()?.values().cloned().collect())
     }
 
     async fn create_product(&self, product: Product) -> Result<(), CatalogWriteError> {
-        let mut products = lock_store(&self.products)
+        let mut products = self
+            .products
+            .lock()
             .map_err(|_| CatalogWriteError::Internal("product store lock poisoned".to_string()))?;
         if products.contains_key(product.id().as_str()) {
             return Err(CatalogWriteError::IdentifierConflict);
         }
-        products.insert(product.id().as_str().to_string(), product);
-        Ok(())
+        self.products
+            .put(&mut products, product.id().as_str().to_string(), product)
+            .map_err(|error| CatalogWriteError::Internal(error.to_string()))
     }
 
     async fn update_product(&self, product: Product) -> Result<(), CatalogWriteError> {
-        let mut products = lock_store(&self.products)
+        let mut products = self
+            .products
+            .lock()
             .map_err(|_| CatalogWriteError::Internal("product store lock poisoned".to_string()))?;
         if !products.contains_key(product.id().as_str()) {
             return Err(CatalogWriteError::NotFound);
         }
-        products.insert(product.id().as_str().to_string(), product);
-        Ok(())
+        self.products
+            .put(&mut products, product.id().as_str().to_string(), product)
+            .map_err(|error| CatalogWriteError::Internal(error.to_string()))
     }
 }
 
 /// In-memory adapter for the `CategoryRepository` port.
 pub struct InMemoryCategoryRepository {
-    categories: Store<Category>,
+    categories: Snapshot<Category>,
 }
 
 impl InMemoryCategoryRepository {
     /// Creates an empty in-memory category repository.
     pub fn new() -> Self {
         Self {
-            categories: Mutex::new(HashMap::new()),
+            categories: Snapshot::default(),
         }
     }
 
     /// Inserts or replaces a category.
     pub fn insert(&self, category: Category) -> Result<(), RepositoryError> {
-        lock_store(&self.categories)?.insert(category.id().as_str().to_string(), category);
-        Ok(())
+        let mut records = self.categories.lock()?;
+        self.categories
+            .put(&mut records, category.id().as_str().to_string(), category)
     }
 }
 
@@ -149,15 +170,17 @@ impl CategoryRepository for InMemoryCategoryRepository {
         &self,
         id: &CategoryId,
     ) -> Result<Option<Category>, RepositoryError> {
-        Ok(lock_store(&self.categories)?.get(id.as_str()).cloned())
+        Ok(self.categories.lock()?.get(id.as_str()).cloned())
     }
 
     async fn list_categories(&self) -> Result<Vec<Category>, RepositoryError> {
-        Ok(lock_store(&self.categories)?.values().cloned().collect())
+        Ok(self.categories.lock()?.values().cloned().collect())
     }
 
     async fn create_category(&self, category: Category) -> Result<(), CatalogWriteError> {
-        let mut categories = lock_store(&self.categories)
+        let mut categories = self
+            .categories
+            .lock()
             .map_err(|_| CatalogWriteError::Internal("category store lock poisoned".to_string()))?;
         if categories.contains_key(category.id().as_str()) {
             return Err(CatalogWriteError::IdentifierConflict);
@@ -168,12 +191,19 @@ impl CategoryRepository for InMemoryCategoryRepository {
         {
             return Err(CatalogWriteError::NameConflict);
         }
-        categories.insert(category.id().as_str().to_string(), category);
-        Ok(())
+        self.categories
+            .put(
+                &mut categories,
+                category.id().as_str().to_string(),
+                category,
+            )
+            .map_err(|error| CatalogWriteError::Internal(error.to_string()))
     }
 
     async fn update_category(&self, category: Category) -> Result<(), CatalogWriteError> {
-        let mut categories = lock_store(&self.categories)
+        let mut categories = self
+            .categories
+            .lock()
             .map_err(|_| CatalogWriteError::Internal("category store lock poisoned".to_string()))?;
         if !categories.contains_key(category.id().as_str()) {
             return Err(CatalogWriteError::NotFound);
@@ -184,28 +214,34 @@ impl CategoryRepository for InMemoryCategoryRepository {
         if conflict {
             return Err(CatalogWriteError::NameConflict);
         }
-        categories.insert(category.id().as_str().to_string(), category);
-        Ok(())
+        self.categories
+            .put(
+                &mut categories,
+                category.id().as_str().to_string(),
+                category,
+            )
+            .map_err(|error| CatalogWriteError::Internal(error.to_string()))
     }
 }
 
 /// In-memory adapter for the `OrderRepository` port.
 pub struct InMemoryOrderRepository {
-    orders: Store<Order>,
+    orders: Snapshot<Order>,
 }
 
 impl InMemoryOrderRepository {
     /// Creates an empty in-memory order repository.
     pub fn new() -> Self {
         Self {
-            orders: Mutex::new(HashMap::new()),
+            orders: Snapshot::default(),
         }
     }
 
     /// Inserts or replaces an order.
     pub fn insert(&self, order: Order) -> Result<(), RepositoryError> {
-        lock_store(&self.orders)?.insert(order.id().as_str().to_string(), order);
-        Ok(())
+        let mut records = self.orders.lock()?;
+        self.orders
+            .put(&mut records, order.id().as_str().to_string(), order)
     }
 }
 
@@ -218,19 +254,20 @@ impl Default for InMemoryOrderRepository {
 #[async_trait]
 impl OrderRepository for InMemoryOrderRepository {
     async fn save_order(&self, order: &Order) -> Result<(), RepositoryError> {
-        lock_store(&self.orders)?.insert(order.id().as_str().to_string(), order.clone());
-        Ok(())
+        self.insert(order.clone())
     }
 
     async fn find_order_by_id(&self, id: &OrderId) -> Result<Option<Order>, RepositoryError> {
-        Ok(lock_store(&self.orders)?.get(id.as_str()).cloned())
+        Ok(self.orders.lock()?.get(id.as_str()).cloned())
     }
 
     async fn list_orders_for_student(
         &self,
         student_id: &UserId,
     ) -> Result<Vec<Order>, RepositoryError> {
-        Ok(lock_store(&self.orders)?
+        Ok(self
+            .orders
+            .lock()?
             .values()
             .filter(|order| order.student_id() == student_id)
             .cloned()
@@ -238,7 +275,9 @@ impl OrderRepository for InMemoryOrderRepository {
     }
 
     async fn list_active_canteen_orders(&self) -> Result<Vec<Order>, RepositoryError> {
-        Ok(lock_store(&self.orders)?
+        Ok(self
+            .orders
+            .lock()?
             .values()
             .filter(|order| order.status().is_active())
             .cloned()
@@ -255,18 +294,23 @@ pub struct InMemoryRepositories {
     pub products: Arc<InMemoryProductRepository>,
     pub categories: Arc<InMemoryCategoryRepository>,
     pub orders: Arc<InMemoryOrderRepository>,
+    pub students: Arc<StudentAccounts>,
 }
 
 impl InMemoryRepositories {
     /// Creates empty repositories.
     pub fn new() -> Self {
+        let students = Arc::new(StudentAccounts::default());
         Self {
-            users: Arc::new(InMemoryUserRepository::new()),
-            credentials: Arc::new(InMemoryCredentialRepository::new()),
+            users: Arc::new(InMemoryUserRepository::with_students(students.clone())),
+            credentials: Arc::new(InMemoryCredentialRepository::with_students(
+                students.clone(),
+            )),
             sessions: Arc::new(InMemorySessionRepository::new()),
             products: Arc::new(InMemoryProductRepository::new()),
             categories: Arc::new(InMemoryCategoryRepository::new()),
             orders: Arc::new(InMemoryOrderRepository::new()),
+            students,
         }
     }
 
@@ -277,6 +321,27 @@ impl InMemoryRepositories {
     /// and their passwords are hashed exactly once at seed time with the real
     /// Argon2id adapter. Never deploy these accounts.
     pub async fn with_seed_data() -> Result<Self, RepositoryError> {
+        Self::seed(None).await
+    }
+
+    /// Seeds the catalog and configures a single administrative account.
+    pub async fn with_admin(
+        email: String,
+        password: SecretString,
+    ) -> Result<Self, RepositoryError> {
+        use secrecy::ExposeSecret;
+        if !email.contains('@')
+            || email.chars().any(char::is_whitespace)
+            || !(12..=128).contains(&password.expose_secret().chars().count())
+        {
+            return Err(RepositoryError::new(
+                "invalid admin email or password length (12 to 128 characters required)",
+            ));
+        }
+        Self::seed(Some((email, password))).await
+    }
+
+    async fn seed(admin: Option<(String, SecretString)>) -> Result<Self, RepositoryError> {
         let repos = Self::new();
 
         repos
@@ -419,6 +484,19 @@ impl InMemoryRepositories {
             ))?;
         }
 
+        if let Some((email, password)) = admin {
+            repos
+                .insert_account(
+                    "user_admin_1",
+                    "Administração da cantina",
+                    &email,
+                    UserRole::Admin,
+                    UserStatus::Active,
+                    password,
+                )
+                .await?;
+            return Ok(repos);
+        }
         repos
             .insert_demo_user(
                 "user_student_1",
@@ -463,6 +541,32 @@ impl InMemoryRepositories {
         Ok(repos)
     }
 
+    /// Reopens saved catalog and orders, using this bundle's seed for missing files.
+    pub fn persist(mut self, directory: &DataDirectory) -> Result<Self, RepositoryError> {
+        self.products = Arc::new(InMemoryProductRepository {
+            products: directory.load("products.json", &self.products.products)?,
+        });
+        self.categories = Arc::new(InMemoryCategoryRepository {
+            categories: directory.load("categories.json", &self.categories.categories)?,
+        });
+        self.orders = Arc::new(InMemoryOrderRepository {
+            orders: directory.load("orders.json", &self.orders.orders)?,
+        });
+        let students = Arc::new(StudentAccounts::load(directory)?);
+        Arc::get_mut(&mut self.users)
+            .ok_or_else(|| {
+                RepositoryError::new("users must be configured before sharing repositories")
+            })?
+            .students = students.clone();
+        Arc::get_mut(&mut self.credentials)
+            .ok_or_else(|| {
+                RepositoryError::new("credentials must be configured before sharing repositories")
+            })?
+            .students = students.clone();
+        self.students = students;
+        Ok(self)
+    }
+
     /// Inserts a demo user and hashes its password once at seed time.
     async fn insert_demo_user(
         &self,
@@ -473,11 +577,24 @@ impl InMemoryRepositories {
         status: UserStatus,
         password: &str,
     ) -> Result<(), RepositoryError> {
+        self.insert_account(id, name, email, role, status, SecretString::from(password))
+            .await
+    }
+
+    async fn insert_account(
+        &self,
+        id: &str,
+        name: &str,
+        email: &str,
+        role: UserRole,
+        status: UserStatus,
+        password: SecretString,
+    ) -> Result<(), RepositoryError> {
         let passwords = crate::security::passwords::Argon2PasswordService::new();
         let hash = passwords
-            .hash_password(SecretString::from(password.to_string()))
+            .hash_password(password)
             .await
-            .map_err(|_| RepositoryError::new("failed to hash demo password"))?;
+            .map_err(|_| RepositoryError::new("failed to hash seed account password"))?;
         self.users
             .insert(User::new(UserId::new(id), name, email, role, status))?;
         self.credentials.insert(&UserId::new(id), hash)?;

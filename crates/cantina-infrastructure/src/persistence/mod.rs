@@ -3,6 +3,11 @@
 pub mod in_memory;
 pub mod in_memory_credentials;
 pub mod in_memory_sessions;
+mod student_accounts;
+pub use student_accounts::StudentAccounts;
+mod snapshot;
+
+pub use snapshot::DataDirectory;
 
 pub use in_memory::{
     InMemoryCategoryRepository, InMemoryOrderRepository, InMemoryProductRepository,

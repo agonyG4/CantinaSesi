@@ -16,6 +16,7 @@ pub mod catalog;
 pub mod error;
 pub mod orders;
 pub mod ports;
+pub mod registration;
 pub mod users;
 
 #[cfg(test)]

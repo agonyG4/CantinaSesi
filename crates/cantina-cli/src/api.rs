@@ -52,6 +52,33 @@ pub struct CategoryListResponse {
     pub items: Vec<CategoryDto>,
 }
 
+/// An order line priced in centavos at checkout.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct OrderItemDto {
+    pub product_id: String,
+    pub product_name: String,
+    pub unit_price: u64,
+    pub quantity: u32,
+}
+
+/// Order returned by the canteen queue and order detail endpoints.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct OrderDto {
+    pub id: String,
+    pub status: String,
+    pub total: u64,
+    pub pickup_code: String,
+    pub student_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub student_name: Option<String>,
+    pub items: Vec<OrderItemDto>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct OrderListResponse {
+    pub items: Vec<OrderDto>,
+}
+
 /// HTTP representation of an authenticated user, mirroring the API DTO.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UserDto {
@@ -241,6 +268,10 @@ pub enum CliError {
     #[error("an update must change at least one field")]
     EmptyUpdate,
 
+    /// An order identifier was empty or a reserved path component.
+    #[error("invalid order identifier")]
+    InvalidOrderId,
+
     /// A command that has not been implemented yet.
     #[error("command not implemented yet: {command}")]
     NotImplemented { command: &'static str },
@@ -383,6 +414,60 @@ impl ApiClient {
             token,
         )
         .await
+    }
+
+    pub async fn list_canteen_orders(&self, token: &str) -> Result<OrderListResponse, CliError> {
+        self.get_json_with_token("/api/v1/canteen/orders", &[], Some(token))
+            .await
+    }
+
+    pub async fn get_order(&self, token: &str, id: &str) -> Result<OrderDto, CliError> {
+        self.request_order(reqwest::Method::GET, token, id, None)
+            .await
+    }
+
+    pub async fn set_order_status(
+        &self,
+        token: &str,
+        id: &str,
+        status: &str,
+    ) -> Result<OrderDto, CliError> {
+        self.request_order(reqwest::Method::PATCH, token, id, Some(status))
+            .await
+    }
+
+    async fn request_order(
+        &self,
+        method: reqwest::Method,
+        token: &str,
+        id: &str,
+        status: Option<&str>,
+    ) -> Result<OrderDto, CliError> {
+        let endpoint = if status.is_some() {
+            "/api/v1/canteen/orders"
+        } else {
+            "/api/v1/orders"
+        };
+        let mut url = self.build_url(endpoint, &[])?;
+        if id.is_empty() || matches!(id, "." | "..") {
+            return Err(CliError::InvalidOrderId);
+        }
+        let mut segments = url
+            .path_segments_mut()
+            .map_err(|_| CliError::InvalidApiUrl {
+                url: self.base_url.to_string(),
+                message: "expected an HTTP(S) URL with a host".into(),
+            })?;
+        segments.push(id);
+        if status.is_some() {
+            segments.push("status");
+        }
+        drop(segments);
+        let mut request = self.client.request(method, url.clone()).bearer_auth(token);
+        if let Some(status) = status {
+            request = request.json(&serde_json::json!({ "status": status }));
+        }
+        self.send_json(request, url.to_string()).await
     }
 
     /// Calls `POST /api/v1/auth/login` with the given credentials.

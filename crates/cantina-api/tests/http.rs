@@ -1956,3 +1956,45 @@ async fn canteen_endpoints_are_documented() {
     assert!(schemas.contains_key("OrderResponse"));
     assert!(schemas.contains_key("CanteenOrderListResponse"));
 }
+
+#[tokio::test]
+async fn invited_student_can_sign_in_with_the_registered_account() {
+    use cantina_application::registration::RegistrationService;
+    use cantina_infrastructure::security::passwords::Argon2PasswordService;
+    use secrecy::SecretString;
+
+    let config = Config::development();
+    let repositories = InMemoryRepositories::new();
+    let registration = RegistrationService {
+        invitation: SecretString::from("School-invitation"),
+        users: repositories.users.clone(),
+        accounts: repositories.students.clone(),
+        passwords: Arc::new(Argon2PasswordService::new()),
+        ids: Arc::new(Generator::new()),
+    };
+    let mut state = bootstrap::build_state(repositories, &config);
+    state.registration = Some(Arc::new(registration));
+    let app = app(state, &config);
+    let mut details = serde_json::json!({
+        "name": "Maria Souza",
+        "email": "maria@example.com",
+        "student_id": "2026-144",
+        "password": "Student-password-144",
+        "signup_code": "invalid",
+    });
+    let (status, _, _) = post(&app, "/api/v1/auth/register", details.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    details["signup_code"] = "School-invitation".into();
+    let (status, _, user) = post(&app, "/api/v1/auth/register", details.clone()).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(user["role"], "student");
+
+    let (status, _, session) = post(&app, "/api/v1/auth/login", details.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(session["user"]["id"], user["id"]);
+
+    details["email"] = "another@example.com".into();
+    let (status, _, _) = post(&app, "/api/v1/auth/register", details).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+}

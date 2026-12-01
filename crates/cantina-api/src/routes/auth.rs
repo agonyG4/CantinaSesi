@@ -27,6 +27,7 @@ use utoipa::ToSchema;
 
 use cantina_application::auth::AuthenticatedSession as AppSession;
 use cantina_application::auth::{AuthenticateUserCommand, AuthenticationResult};
+use cantina_application::registration::{RegisterStudent, RegistrationError};
 use cantina_application::users::UserDto;
 use cantina_core::auth::Principal;
 use cantina_core::users::UserRole;
@@ -42,6 +43,86 @@ pub struct LoginRequest {
     /// Plaintext password. Never logged or echoed.
     #[schema(value_type = String)]
     pub password: SecretString,
+}
+
+/// Student enrollment details and the school's invitation code.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RegisterRequest {
+    name: String,
+    email: String,
+    student_id: String,
+    #[schema(value_type = String)]
+    password: SecretString,
+    #[schema(value_type = String)]
+    signup_code: SecretString,
+}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/register",
+    tag = "auth",
+    request_body = RegisterRequest,
+    responses(
+        (status = 201, description = "Student account created", body = UserResponse),
+        (status = 400, description = "Invalid request body", body = ErrorResponse),
+        (status = 403, description = "Registration disabled or invalid invitation", body = ErrorResponse),
+        (status = 409, description = "Email or student ID already registered", body = ErrorResponse),
+        (status = 422, description = "Invalid registration details", body = ErrorResponse),
+    ),
+)]
+pub(crate) async fn register(
+    State(state): State<AppState>,
+    RequestId(request_id): RequestId,
+    payload: Result<Json<RegisterRequest>, JsonRejection>,
+) -> Result<(StatusCode, Json<UserResponse>), ApiError> {
+    let Json(payload) = payload
+        .map_err(|_| ApiError::invalid_request_body().with_request_id(request_id.clone()))?;
+    let service = state.registration.ok_or_else(|| {
+        ApiError::response_error(
+            StatusCode::FORBIDDEN,
+            "REGISTRATION_DISABLED",
+            "O cadastro está fechado. Fale com a cantina.",
+        )
+        .with_request_id(request_id.clone())
+    })?;
+    let user = service
+        .register(RegisterStudent {
+            name: payload.name,
+            email: payload.email,
+            student_id: payload.student_id,
+            password: payload.password,
+            signup_code: payload.signup_code,
+        })
+        .await
+        .map_err(|error| {
+            let (status, code, message) = match error {
+                RegistrationError::InvalidCode => (
+                    StatusCode::FORBIDDEN,
+                    "INVALID_SIGNUP_CODE",
+                    "O código de cadastro está incorreto.",
+                ),
+                RegistrationError::InvalidDetails => (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "INVALID_REGISTRATION",
+                    "Revise os dados do cadastro.",
+                ),
+                RegistrationError::Duplicate => (
+                    StatusCode::CONFLICT,
+                    "STUDENT_EXISTS",
+                    "O e-mail ou a matrícula já está em uso.",
+                ),
+                RegistrationError::PasswordProcessing | RegistrationError::Storage(_) => {
+                    tracing::error!(%error, "student registration failed");
+                    (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "INTERNAL_ERROR",
+                        "Não foi possível concluir o cadastro.",
+                    )
+                }
+            };
+            ApiError::response_error(status, code, message).with_request_id(request_id)
+        })?;
+    Ok((StatusCode::CREATED, Json(user.into())))
 }
 
 /// Successful authentication payload returned by login and refresh.
@@ -308,6 +389,7 @@ fn authentication_response(result: AuthenticationResult) -> Response {
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/login", post(login))
+        .route("/register", post(register))
         .route("/refresh", post(refresh))
         .route("/logout", post(logout))
         .route("/me", get(me))

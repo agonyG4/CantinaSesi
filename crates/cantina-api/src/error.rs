@@ -42,6 +42,18 @@ pub struct ApiError {
 }
 
 impl ApiError {
+    pub(crate) fn response_error(status: StatusCode, code: &'static str, message: &str) -> Self {
+        Self {
+            status,
+            body: ErrorBody {
+                code,
+                message: message.into(),
+                request_id: None,
+            },
+            challenge: false,
+        }
+    }
+
     /// Attaches the request identifier to the error body.
     pub fn with_request_id(mut self, request_id: Option<String>) -> Self {
         self.body.request_id = request_id;

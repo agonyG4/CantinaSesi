@@ -67,8 +67,7 @@ pub struct Cli {
     pub command: Command,
 }
 
-/// Command tree. `health`, `version`, `products` and `categories` are
-/// implemented; the rest is prepared for future administrative tasks.
+/// Administrative command tree.
 #[derive(Debug, Subcommand)]
 pub enum Command {
     Auth(AuthCmd),
@@ -258,13 +257,26 @@ pub struct OrdersCmd {
 
 #[derive(Debug, Subcommand)]
 pub enum OrdersSub {
+    /// List active orders in arrival order.
     List,
-    Show,
-    Confirm,
-    Prepare,
-    Ready,
-    Deliver,
-    Cancel,
+    /// Show one order, including its items and pickup code.
+    Show(OrderIdArgs),
+    /// Accept a pending order.
+    Confirm(OrderIdArgs),
+    /// Start preparing a confirmed order.
+    Prepare(OrderIdArgs),
+    /// Mark an order ready for pickup.
+    Ready(OrderIdArgs),
+    /// Record that an order was handed to the student.
+    Deliver(OrderIdArgs),
+    /// Cancel a pending or confirmed order.
+    Cancel(OrderIdArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct OrderIdArgs {
+    /// Full order identifier printed by `orders list`.
+    pub id: String,
 }
 
 /// Resolves the API base URL.
@@ -441,7 +453,16 @@ pub async fn run(cli: Cli) -> Result<(), api::CliError> {
             }
         },
         Command::Users(_) => Err(api::CliError::NotImplemented { command: "users" }),
-        Command::Orders(_) => Err(api::CliError::NotImplemented { command: "orders" }),
+        Command::Orders(cmd) => {
+            let token = access_token(cli.token.as_ref().and_then(SecretArg::as_secret))?;
+            commands::orders::run(
+                &api_url(cli.api_url.as_deref()),
+                cli.format,
+                &token,
+                cmd.sub,
+            )
+            .await
+        }
     }
 }
 

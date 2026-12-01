@@ -60,7 +60,7 @@ fn char_len(value: &str) -> usize {
 }
 
 /// Strongly typed identifier for a [`Product`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ProductId(String);
 
 impl ProductId {
@@ -82,7 +82,7 @@ impl fmt::Display for ProductId {
 }
 
 /// Strongly typed identifier for a [`Category`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct CategoryId(String);
 
 impl CategoryId {
@@ -104,7 +104,7 @@ impl fmt::Display for CategoryId {
 }
 
 /// A product category (for example "Snacks" or "Drinks").
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Category {
     id: CategoryId,
     name: String,
@@ -162,7 +162,7 @@ fn validate_category_name(name: &str) -> Result<(), CatalogError> {
 }
 
 /// A product that can be ordered from the cafeteria.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Product {
     id: ProductId,
     name: String,

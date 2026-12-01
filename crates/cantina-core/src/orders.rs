@@ -9,7 +9,7 @@ use crate::catalog::ProductId;
 use crate::users::UserId;
 
 /// Strongly typed identifier for an [`Order`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct OrderId(String);
 
 impl OrderId {
@@ -31,7 +31,7 @@ impl fmt::Display for OrderId {
 }
 
 /// Short code shown to the student so they can collect their order.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct PickupCode(String);
 
 impl PickupCode {
@@ -53,7 +53,7 @@ impl fmt::Display for PickupCode {
 }
 
 /// Lifecycle state of an [`Order`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum OrderStatus {
     /// Order received, awaiting confirmation.
     Pending,
@@ -143,7 +143,7 @@ impl fmt::Display for ParseStatusError {
 impl Error for ParseStatusError {}
 
 /// A single line of an [`Order`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OrderItem {
     pub product_id: ProductId,
     pub product_name: String,
@@ -170,7 +170,7 @@ impl OrderItem {
 }
 
 /// A student order placed at the cafeteria.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Order {
     id: OrderId,
     student_id: UserId,

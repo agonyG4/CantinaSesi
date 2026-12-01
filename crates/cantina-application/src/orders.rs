@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use tokio::sync::Mutex;
+
 use cantina_core::auth::Principal;
 use cantina_core::catalog::ProductId;
 use cantina_core::orders::{Order, OrderId, OrderItem, OrderStatus, PickupCode};
@@ -92,6 +94,7 @@ pub struct OrderService {
     ids: Arc<dyn IdGenerator>,
     pickup_codes: Arc<dyn PickupCodeGenerator>,
     clock: Arc<dyn Clock>,
+    status_changes: Mutex<()>,
 }
 
 impl OrderService {
@@ -111,6 +114,7 @@ impl OrderService {
             ids,
             pickup_codes,
             clock,
+            status_changes: Mutex::new(()),
         }
     }
 
@@ -259,6 +263,7 @@ impl OrderService {
         target: OrderStatus,
     ) -> Result<OrderDto, ApplicationError> {
         AuthorizationService::require_any_role(principal, &[UserRole::Canteen, UserRole::Admin])?;
+        let guard = self.status_changes.lock().await;
         let mut order =
             self.orders
                 .find_order_by_id(&id)
@@ -269,6 +274,7 @@ impl OrderService {
                 })?;
         order.change_status(target)?;
         self.orders.save_order(&order).await?;
+        drop(guard);
         Ok(self.with_student_name(order.into()).await)
     }
 }

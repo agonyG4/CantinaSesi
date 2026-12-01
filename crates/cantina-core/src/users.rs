@@ -8,7 +8,7 @@ use std::str::FromStr;
 ///
 /// Identifiers are opaque strings. Prefer generating them through the
 /// application `IdGenerator` port instead of building them by hand.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct UserId(String);
 
 impl UserId {
@@ -30,7 +30,7 @@ impl fmt::Display for UserId {
 }
 
 /// Role assigned to a [`User`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum UserRole {
     /// Student ordering from the catalog.
     Student,
@@ -87,7 +87,7 @@ impl fmt::Display for ParseRoleError {
 impl Error for ParseRoleError {}
 
 /// Lifecycle state of a [`User`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum UserStatus {
     /// The user may use the platform.
     Active,
@@ -112,7 +112,7 @@ impl fmt::Display for UserStatus {
 }
 
 /// A registered platform user.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct User {
     id: UserId,
     name: String,

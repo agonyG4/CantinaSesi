@@ -10,6 +10,7 @@ use std::sync::Arc;
 use cantina_application::auth::AuthService;
 use cantina_application::catalog::CatalogService;
 use cantina_application::orders::OrderService;
+use cantina_application::registration::RegistrationService;
 
 /// Immutable application state shared by all requests.
 #[derive(Clone)]
@@ -17,6 +18,7 @@ pub struct AppState {
     pub catalog: Arc<CatalogService>,
     pub orders: Arc<OrderService>,
     pub auth: Arc<AuthService>,
+    pub registration: Option<Arc<RegistrationService>>,
 }
 
 impl AppState {
@@ -30,6 +32,7 @@ impl AppState {
             catalog,
             orders,
             auth,
+            registration: None,
         }
     }
 }

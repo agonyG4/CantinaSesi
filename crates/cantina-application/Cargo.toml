@@ -11,6 +11,5 @@ cantina-core = { path = "../cantina-core" }
 async-trait.workspace = true
 secrecy.workspace = true
 thiserror.workspace = true
-
-[dev-dependencies]
+subtle = "2.6"
 tokio.workspace = true

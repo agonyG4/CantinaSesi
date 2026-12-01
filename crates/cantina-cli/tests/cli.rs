@@ -377,12 +377,8 @@ fn categories_list_prints_human_rows() {
 }
 
 #[test]
-fn not_implemented_commands_exit_non_zero() {
-    let output = Command::new(BIN)
-        .arg("orders")
-        .arg("list")
-        .output()
-        .unwrap();
+fn unimplemented_users_command_exits_non_zero() {
+    let output = Command::new(BIN).arg("users").arg("list").output().unwrap();
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("not implemented"));
@@ -1383,4 +1379,68 @@ fn mutation_api_409_is_reported() {
         "token must not appear: {stderr}"
     );
     server.join().unwrap();
+}
+
+const ORDER_BODY: &str = r#"{"id":"order_1","status":"confirmed","total":750,"pickup_code":"AB12","student_id":"user_1","student_name":"Ana Souza","items":[{"product_id":"product_1","product_name":"Coxinha","unit_price":750,"quantity":1}]}"#;
+
+#[test]
+fn orders_list_reads_the_authenticated_canteen_queue() {
+    let (url, server) = start_server_raw_request(|request| {
+        assert!(request.starts_with("GET /api/v1/canteen/orders HTTP/1.1"));
+        assert!(
+            request
+                .to_ascii_lowercase()
+                .contains("authorization: bearer staff-token\r\n")
+        );
+        (200, format!(r#"{{"items":[{ORDER_BODY}]}}"#))
+    });
+    let output = Command::new(BIN)
+        .args([
+            "--api-url",
+            &url,
+            "--token",
+            "staff-token",
+            "--format",
+            "json",
+            "orders",
+            "list",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    server.join().unwrap();
+    let response: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(response["items"][0]["pickup_code"], "AB12");
+}
+
+#[test]
+fn orders_confirm_patches_the_status_and_prints_the_order() {
+    let (url, server) = start_server_raw_request(|request| {
+        assert!(request.starts_with("PATCH /api/v1/canteen/orders/order_1/status HTTP/1.1"));
+        assert!(request.contains(r#"{"status":"confirmed"}"#));
+        (200, ORDER_BODY.to_string())
+    });
+    let output = Command::new(BIN)
+        .args([
+            "--api-url",
+            &url,
+            "--token",
+            "staff-token",
+            "orders",
+            "confirm",
+            "order_1",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    server.join().unwrap();
+    assert!(String::from_utf8_lossy(&output.stdout).contains("AB12"));
 }
