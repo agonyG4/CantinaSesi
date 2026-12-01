@@ -38,9 +38,9 @@ export function pageShell(active, content, navOptions = {}) {
 }
 
 export function refreshNavbar() {
-  const active = document.body.dataset.page;
+  const active = document.body.dataset.page || 'home';
   const currentHeader = document.querySelector('.app-header');
-  if (!active || !currentHeader) return;
+  if (!currentHeader) return;
   const authenticated = Boolean(getAccessToken());
   const role = active.startsWith('canteen') ? 'canteen' : 'student';
   currentHeader.outerHTML = createNavbar(active, { role, showAuth: !authenticated, showLogout: authenticated });

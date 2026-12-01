@@ -1,6 +1,6 @@
 //! Ponto de entrada do app: inicializa modais e despacha a rota atual.
 
-import { clearAccessToken, clearActiveUser } from './api.js';
+import { apiRequest, clearAccessToken, clearActiveUser, getAccessToken, isLocalSession } from './api.js';
 import { currentRoute, refreshNavbar, updateCartCount } from './lib/app-shell.js';
 import { initFaqModal } from './faq-modal.js';
 import { initLoginModal, openLoginModal } from './login-modal.js';
@@ -19,12 +19,21 @@ initRegisterModal();
 initProfileModal();
 initFaqModal();
 
-document.addEventListener('click', (event) => {
-  const target = event.target instanceof Element ? event.target : null;
-  if (!target?.closest('[data-logout]')) return;
-  clearAccessToken();
-  clearActiveUser();
-  window.location.href = '/login';
+document.addEventListener('click', async (event) => {
+  const target = event.target instanceof Element ? event.target.closest('[data-logout]') : null;
+  if (!target) return;
+  target.disabled = true;
+  try {
+    if (getAccessToken() && !isLocalSession()) {
+      await apiRequest('/api/v1/auth/logout', { method: 'POST', signal: AbortSignal.timeout(3000) });
+    }
+  } catch {
+    // End the browser session even when the API is unavailable.
+  } finally {
+    clearAccessToken();
+    clearActiveUser();
+    window.location.href = '/login';
+  }
 });
 
 document.addEventListener('profile-saved', () => {

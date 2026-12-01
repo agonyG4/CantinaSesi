@@ -13,10 +13,8 @@ import {
   isLocalSession,
 } from '../api.js';
 import { pageShell } from '../lib/app-shell.js';
-import { productCard } from '../lib/cards.js';
-import { CATEGORY_LABELS, loadProducts, updateCatalogProduct } from '../lib/catalog.js';
 import { escapeHtml } from '../lib/dom.js';
-import { itemCountLabel, money, parsePriceInput } from '../lib/format.js';
+import { itemCountLabel, money } from '../lib/format.js';
 import {
   nextStatusOptions,
   orderIdLabel,
@@ -24,6 +22,7 @@ import {
   readLocalOrders,
   updateLocalOrderStatus,
 } from '../lib/orders.js';
+import { renderCanteenMenu } from './canteen-menu.js';
 
 /** Busca os pedidos ativos no servidor. */
 async function fetchCanteenOrders() {
@@ -52,66 +51,6 @@ function canteenOrderCard(order) {
   return `<article class="canteen-order-card"><div class="canteen-order-heading"><div><span class="canteen-order-id">${escapeHtml(orderIdLabel(order))}</span><h2>${escapeHtml(studentName)}</h2><p>${itemCountLabel(itemCount)} • ${money(order.total || 0)}</p></div><div class="canteen-pickup"><span>Retirada</span><strong>${escapeHtml(order.pickup_code || '—')}</strong></div></div><p class="canteen-order-items">${escapeHtml(orderItemsLabel(order))}</p><label class="canteen-status-label" for="status-${escapeHtml(order.id)}">Atualizar status<select id="status-${escapeHtml(order.id)}" data-order-id="${escapeHtml(order.id)}">${nextStatusOptions(order.status)}</select></label></article>`;
 }
 
-function canteenMenuProduct(product) {
-  return `<article class="canteen-menu-card"><div class="canteen-menu-preview">${productCard({ ...product, available: true }, { compact: true })}</div><form data-menu-form="${escapeHtml(product.id)}"><label>Nome<input name="name" value="${escapeHtml(product.name)}" required /></label><label>Descrição<input name="description" value="${escapeHtml(product.description || '')}" /></label><div class="canteen-form-row"><label>Preço (R$)<input name="price" type="text" inputmode="decimal" autocomplete="off" value="${(product.price / 100).toFixed(2).replace('.', ',')}" required /></label><label>Categoria<select name="categoryId">${Object.entries(CATEGORY_LABELS).map(([value, label]) => `<option value="${value}" ${value === product.categoryId ? 'selected' : ''}>${label}</option>`).join('')}</select></label></div><label class="canteen-checkbox"><input name="available" type="checkbox" ${product.available !== false ? 'checked' : ''} /> Disponível para os alunos</label><button class="primary-action" type="submit">Salvar item</button><p class="canteen-form-feedback" aria-live="polite"></p></form></article>`;
-}
-
-async function renderCanteenMenu() {
-  pageShell('canteen-menu', `<section class="page-heading canteen-heading"><span class="section-kicker">CARDÁPIO</span><h1>Editar cardápio</h1><p>Atualize os itens que os alunos encontram no pedido.</p></section><p class="form-feedback" id="canteen-menu-feedback" aria-live="polite"></p><section class="canteen-menu-grid" id="canteen-menu-grid"><p class="loading-note">Carregando itens...</p></section>`, { role: 'canteen' });
-
-  const products = await loadProducts({ includeUnavailable: true });
-  const grid = document.querySelector('#canteen-menu-grid');
-  const banner = document.querySelector('#canteen-menu-feedback');
-
-  const bindForms = () => {
-    grid.querySelectorAll('[data-menu-form]').forEach((form) => form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const product = products.find((item) => item.id === form.dataset.menuForm);
-      if (!product) return;
-      const priceCents = parsePriceInput(form.elements.price.value);
-      const feedback = form.querySelector('.canteen-form-feedback');
-      if (priceCents === null) {
-        feedback.textContent = 'Informe um preço válido, por exemplo 7,50.';
-        feedback.dataset.state = 'error';
-        return;
-      }
-      const categoryId = form.elements.categoryId.value;
-      const submit = form.querySelector('button[type="submit"]');
-      submit.disabled = true;
-      feedback.textContent = 'Salvando...';
-      feedback.dataset.state = '';
-      try {
-        const saved = await updateCatalogProduct({
-          ...product,
-          name: form.elements.name.value.trim(),
-          description: form.elements.description.value.trim(),
-          price: priceCents,
-          categoryId,
-          category: CATEGORY_LABELS[categoryId],
-          available: form.elements.available.checked,
-        });
-        Object.assign(product, saved);
-        render();
-        banner.textContent = `"${product.name}" salvo no cardápio.`;
-        banner.dataset.state = 'success';
-      } catch (error) {
-        feedback.textContent = error.message || 'Não foi possível salvar o item.';
-        feedback.dataset.state = 'error';
-        submit.disabled = false;
-      }
-    }));
-  };
-
-  function render() {
-    grid.innerHTML = products.length
-      ? products.map(canteenMenuProduct).join('')
-      : '<p class="empty-note">Nenhum item no cardápio.</p>';
-    bindForms();
-  }
-
-  render();
-}
-
 function renderCanteenStudents() {
   const local = isLocalSession();
   const accounts = local ? getLocalAccounts().filter((account) => account.role !== 'canteen') : [];
@@ -124,7 +63,7 @@ function renderCanteenStudents() {
 }
 
 async function renderCanteenOrders() {
-  pageShell('canteen', `<section class="page-heading canteen-heading"><span class="section-kicker">PAINEL DA CANTINA</span><h1>Pedidos para preparar</h1><p>Confirme cada pedido e atualize o status para o aluno acompanhar.</p></section><section class="canteen-stats"><article><strong id="canteen-total">0</strong><span>Pedidos recebidos</span></article><article><strong id="canteen-preparing">0</strong><span>Em preparo</span></article><article><strong id="canteen-ready">0</strong><span>Prontos para retirada</span></article></section><p class="form-feedback" id="canteen-feedback" aria-live="polite"></p><section class="canteen-orders" id="canteen-orders" aria-live="polite"><p class="loading-note">Carregando pedidos...</p></section>`, { role: 'canteen' });
+  pageShell('canteen', `<section class="page-heading canteen-heading"><span class="section-kicker">PAINEL DA CANTINA</span><h1>Pedidos para preparar</h1><p>Confirme cada pedido e atualize o status para o aluno acompanhar.</p></section><section class="canteen-stats"><article><strong id="canteen-total">0</strong><span>Pedidos ativos</span></article><article><strong id="canteen-preparing">0</strong><span>Em preparo</span></article><article><strong id="canteen-ready">0</strong><span>Prontos para retirada</span></article></section><p class="form-feedback" id="canteen-feedback" aria-live="polite"></p><section class="canteen-orders" id="canteen-orders" aria-live="polite"><p class="loading-note">Carregando pedidos...</p></section>`, { role: 'canteen' });
 
   const ordersNode = document.querySelector('#canteen-orders');
   const feedback = document.querySelector('#canteen-feedback');
@@ -138,17 +77,48 @@ async function renderCanteenOrders() {
       : '<div class="canteen-empty"><h2>Nenhum pedido recebido</h2><p>Novos pedidos aparecerão aqui assim que um aluno confirmar a compra.</p></div>';
   };
 
-  const refresh = async () => {
+  let rendered;
+  let refreshVersion = 0;
+  let changing = false;
+  let refreshError;
+  const refresh = async ({ force = false } = {}) => {
+    const version = ++refreshVersion;
     try {
-      render(isLocalSession() ? readLocalOrders() : await fetchCanteenOrders());
+      const orders = isLocalSession()
+        ? readLocalOrders().filter((order) => !['cancelled', 'delivered'].includes(order.status))
+        : await fetchCanteenOrders();
+      if (version !== refreshVersion || (changing && !force)) return;
+      const snapshot = JSON.stringify(orders);
+      if ((force || !ordersNode.contains(document.activeElement)) && snapshot !== rendered) {
+        render(orders);
+        rendered = snapshot;
+      }
+      if (feedback.textContent === refreshError) feedback.textContent = '';
+      refreshError = undefined;
     } catch (error) {
-      ordersNode.innerHTML = `<div class="canteen-empty"><h2>Não foi possível carregar os pedidos</h2><p>${escapeHtml(error.message || 'Tente novamente em instantes.')}</p></div>`;
+      if (version !== refreshVersion || (changing && !force)) return;
+      if (!getAccessToken() && ordersNode.isConnected) {
+        renderCanteen();
+        return;
+      }
+      if (!rendered) ordersNode.innerHTML = '<div class="canteen-empty"><h2>Fila temporariamente indisponível</h2><p>O painel tentará se conectar novamente.</p></div>';
+      refreshError = error.message || 'Não foi possível carregar os pedidos.';
+      feedback.textContent = refreshError;
+      feedback.dataset.state = 'error';
     }
+  };
+
+  const poll = async () => {
+    if (!ordersNode.isConnected || !getAccessToken()) return;
+    if (!document.hidden && !changing) await refresh();
+    window.setTimeout(poll, 5000);
   };
 
   ordersNode.addEventListener('change', async (event) => {
     const select = event.target instanceof Element ? event.target.closest('[data-order-id]') : null;
     if (!select || !select.value) return;
+    if (changing) { select.value = ''; return; }
+    changing = true;
     const status = select.value;
     select.disabled = true;
     feedback.textContent = 'Atualizando status...';
@@ -157,15 +127,20 @@ async function renderCanteenOrders() {
       await changeOrderStatus(select.dataset.orderId, status);
       feedback.textContent = 'Status atualizado.';
       feedback.dataset.state = 'success';
-      await refresh();
+      rendered = undefined;
+      await refresh({ force: true });
     } catch (error) {
       feedback.textContent = error.message || 'Não foi possível atualizar o status.';
       feedback.dataset.state = 'error';
+    } finally {
+      changing = false;
+      select.value = '';
       select.disabled = false;
     }
   });
 
   await refresh();
+  window.setTimeout(poll, 5000);
 }
 
 export function renderCanteen() {

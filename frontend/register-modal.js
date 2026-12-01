@@ -1,4 +1,4 @@
-import { hashCredential, saveLocalAccount } from './api.js';
+import { apiErrorMessage, apiRequest } from './api.js';
 import { createModal } from './modal.js';
 import { openLoginModal } from './login-modal.js';
 
@@ -9,7 +9,7 @@ const registerModalMarkup = `
       <button class="modal-close" type="button" data-modal-close aria-label="Fechar cadastro">&times;</button>
       <p class="modal-kicker">SABOR DIGITAL</p>
       <h2 id="register-title">Crie sua conta</h2>
-      <p class="modal-intro" id="register-description">Cadastre-se para pedir antes do intervalo e acompanhar tudo em um só lugar.</p>
+      <p class="modal-intro" id="register-description">Informe sua matrícula e o código fornecido pela escola.</p>
       <form class="modal-form" data-register-form>
         <label for="register-name">Nome completo</label>
         <input id="register-name" name="name" type="text" autocomplete="name" placeholder="Digite seu nome completo" required />
@@ -20,16 +20,18 @@ const registerModalMarkup = `
           </div>
           <div>
             <label for="register-student-id">Matrícula</label>
-            <input id="register-student-id" name="studentId" type="text" autocomplete="off" placeholder="Sua matrícula" required />
+            <input id="register-student-id" name="studentId" type="text" autocomplete="off" placeholder="Sua matrícula" maxlength="48" pattern="[A-Za-z0-9\\-]+" required />
           </div>
         </div>
+        <label for="register-code">Código da escola</label>
+        <input id="register-code" name="signupCode" type="password" autocomplete="off" required />
         <label for="register-password">Senha</label>
         <div class="password-field">
-          <input id="register-password" name="password" type="password" autocomplete="new-password" placeholder="Mínimo de 8 caracteres" minlength="8" required />
+          <input id="register-password" name="password" type="password" autocomplete="new-password" placeholder="Mínimo de 8 caracteres" minlength="8" maxlength="128" required />
           <button class="password-toggle" type="button" data-password-toggle aria-label="Mostrar senha" aria-pressed="false">Mostrar</button>
         </div>
         <label for="register-password-confirmation">Confirme sua senha</label>
-        <input id="register-password-confirmation" name="passwordConfirmation" type="password" autocomplete="new-password" placeholder="Digite a senha novamente" minlength="8" required />
+        <input id="register-password-confirmation" name="passwordConfirmation" type="password" autocomplete="new-password" placeholder="Digite a senha novamente" minlength="8" maxlength="128" required />
         <button class="modal-submit" type="submit">Criar conta</button>
         <p class="modal-status" data-register-status aria-live="polite"></p>
       </form>
@@ -95,14 +97,20 @@ export function initRegisterModal() {
       const name = form.elements.name.value.trim();
       const email = form.elements.email.value.trim().toLowerCase();
       const studentId = form.elements.studentId.value.trim();
-      saveLocalAccount({
-        id: `local_${Date.now()}`,
-        name,
-        email,
-        studentId,
-        className: 'Turma não informada',
-        passwordHash: await hashCredential(password.value),
+      const response = await apiRequest('/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          name,
+          email,
+          student_id: studentId,
+          password: password.value,
+          signup_code: form.elements.signupCode.value.trim(),
+        }),
       });
+      if (!response.ok) {
+        setStatus(form, await apiErrorMessage(response, 'Não foi possível criar a conta.'), 'error');
+        return;
+      }
       form.reset();
       const passwordInput = form.querySelector('#register-password');
       const passwordToggle = form.querySelector('[data-password-toggle]');

@@ -6,27 +6,22 @@
     <meta name="theme-color" content="#d92323" />
     <title>Sabor Digital | Cantina SESI</title>
     <link rel="preload" href="/assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="/styles.css?v=polish-4" />
+    <link rel="stylesheet" href="/styles.css?v=7" />
   </head>
   <body>
     <div data-shared-navbar></div>
 
     <main>
       <section class="hero" id="inicio" aria-labelledby="hero-title">
-        <div class="hero-shape hero-shape-top" aria-hidden="true"></div>
-        <div class="hero-shape hero-shape-bottom" aria-hidden="true">
-          <span class="student-badge">EXCLUSIVO PARA ALUNOS CADASTRADOS</span>
-        </div>
-        <div class="hero-copy">
-          <p class="eyebrow">SEU INTERVALO</p>
-          <h1 id="hero-title">comece no pedido,<br />não na fila.</h1>
-          <p class="hero-description">Escolha o lanche antes do sinal e retire quando estiver pronto.</p>
-          <a class="button button-menu" href="/cardapio">Ver cardápio</a>
-        </div>
-        <div class="promo-area" aria-label="Retire seu lanche sem fila">
-          <div class="promo-card">
-            <img id="hero-burger" src="/assets/burger-figma.png" alt="Hambúrguer com pão de gergelim, alface, tomate, cebola, queijo, carne e pão inferior" />
-            <p>RETIRE SEM FILA</p>
+        <div class="hero-inner">
+          <div class="hero-copy">
+            <p class="eyebrow">CANTINA SESI / SENAI</p>
+            <h1 id="hero-title">Seu lanche antes do sinal.</h1>
+            <p class="hero-description">Peça pelo celular, acompanhe o preparo e retire seu lanche no balcão quando estiver pronto.</p>
+            <a class="button button-menu" href="/cardapio">Ver cardápio <span aria-hidden="true">→</span></a>
+          </div>
+          <div class="promo-area">
+            <img id="hero-burger" src="/assets/burger-figma.png" width="360" height="360" fetchpriority="high" alt="Hambúrguer com queijo, alface e tomate" />
           </div>
         </div>
       </section>
@@ -43,60 +38,24 @@
 
       <section class="menu-preview section-shell" id="cardapio" aria-labelledby="menu-title">
         <div class="section-heading">
-          <h2 id="menu-title">O que costuma sair primeiro</h2>
-          <p>Uma prévia do cardápio de hoje. Itens e valores podem mudar conforme a disponibilidade.</p>
+          <h2 id="menu-title">Destaques do cardápio</h2>
+          <p>Escolha seu lanche, bebida ou sobremesa para o intervalo.</p>
         </div>
         <div class="product-grid" id="featured-products"></div>
         <a class="full-menu-button" href="/cardapio">Abrir cardápio completo</a>
       </section>
 
-      <section class="tracking-section section-shell" aria-labelledby="tracking-title">
-        <div class="section-heading">
-          <h2 id="tracking-title">Veja exatamente o que acontece depois de confirmar</h2>
-          <p>Uma prévia do acompanhamento que o aluno verá durante o intervalo.</p>
-        </div>
-        <div class="tracking-panel">
-          <div class="tracking-order">
-            <span class="tracking-kicker">PEDIDO EM ANDAMENTO</span>
-            <h3>Pedido #67</h3>
-            <p class="tracking-items">Hamburgão duplo&nbsp;&nbsp; + Suco de laranja</p>
-            <span class="status-pill">EM PREPARO</span>
-            <span class="pickup-label">Previsão de retirada</span>
-            <strong class="pickup-time">8 minutos</strong>
-          </div>
-          <div class="tracking-status">
-            <div class="progress-line"><span class="progress-fill"></span><i class="progress-step is-done">1</i><i class="progress-step is-current">2</i><i class="progress-step">3</i></div>
-            <div class="progress-labels"><span>Pedido confirmado</span><span>Em preparo</span><span>Pronto para retirada</span></div>
-            <div class="pickup-card"><strong>Retirada na cantina</strong><p>Quando o status mudar para “pronto”, vá direto ao balcão e mostre o número do pedido.</p><a class="button button-red" href="/meus-pedidos">Ver meu pedido</a></div>
-          </div>
-        </div>
-      </section>
-
-      <section class="benefits-section section-shell" aria-labelledby="benefits-title">
-        <div class="section-heading">
-          <span class="section-kicker">POR QUE USAR</span>
-          <h2 id="benefits-title">Feito para a rotina da escola</h2>
-          <p>O sistema não muda a cantina. Ele organiza o caminho até o lanche.</p>
-        </div>
-        <div class="benefits-grid">
-          <article class="benefit-card benefit-yellow"><h3>Menos fila</h3><p>Mais tempo de intervalo para os alunos.</p><span></span></article>
-          <article class="benefit-card"><h3>Mais organização</h3><p>Pedidos chegam em uma única sequência.</p><span></span></article>
-          <article class="benefit-card"><h3>Mais previsibilidade</h3><p>Todo mundo sabe quando o pedido fica pronto.</p><span></span></article>
-        </div>
-        <div class="closing-card"><h3>Quando o sinal tocar, seu pedido já pode estar pronto.</h3><p>Peça antes do intervalo e acompanhe o preparo pelo navegador.</p></div>
-      </section>
-
       <section class="final-cta" aria-labelledby="cta-title">
-        <div><h2 id="cta-title">Seu intervalo começa melhor sem uma fila enorme.</h2><p>Acesso exclusivo para alunos cadastrados.</p></div>
-        <a class="button button-cart" href="/login">Entrar com matrícula</a>
+        <div><h2 id="cta-title">Já fez seu pedido?</h2><p>Confira o status e tenha o código de retirada à mão.</p></div>
+        <a class="button button-cart" href="/meus-pedidos">Acompanhar pedido</a>
       </section>
 
       <footer class="site-footer">
         <div><strong>Sabor Digital</strong><span>Cantina digital do SESI/SENAI</span></div>
         <div><b>Horário da cantina</b><span>Intervalos escolares</span></div>
-        <div><b>Acesso</b><span>Exclusivo para cadastrados</span></div>
+        <div><b>Equipe da cantina</b><a href="/cantina">Acessar painel</a></div>
       </footer>
     </main>
-    <script type="module" src="/script.js?v=polish-4"></script>
+    <script type="module" src="/script.js?v=7"></script>
   </body>
 </html>

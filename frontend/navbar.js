@@ -6,8 +6,7 @@ const navigationLinks = [
 
 const canteenNavigationLinks = [
   ['Pedidos', '/cantina', 'canteen'],
-  ['Editar cardápio', '/cantina?view=menu', 'canteen-menu'],
-  ['Alunos cadastrados', '/cantina?view=students', 'canteen-students'],
+  ['Gerenciar cardápio', '/cantina?view=menu', 'canteen-menu'],
 ];
 
 import { readCart } from './lib/cart-storage.js';

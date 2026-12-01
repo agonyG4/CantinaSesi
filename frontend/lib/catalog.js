@@ -9,6 +9,40 @@ import { readJson, CATALOG_OVERRIDES_KEY } from './storage.js';
 
 export const CATEGORY_LABELS = { snacks: 'Lanche', drinks: 'Bebida', bakery: 'Padaria', sweets: 'Doce', healthy: 'Saudável' };
 
+const DEFAULT_CATEGORIES = [
+  ['snacks', 'Snacks', 'Lanches'],
+  ['drinks', 'Drinks', 'Bebidas'],
+  ['bakery', 'Bakery', 'Padaria'],
+  ['sweets', 'Sweets', 'Doces'],
+  ['healthy', 'Healthy', 'Saudáveis'],
+];
+
+function normalizeCategory({ id, name }) {
+  const key = id.replace(/^category_/, '');
+  const seeded = DEFAULT_CATEGORIES.find(([value, original]) => value === key && original === name);
+  return { id: key, apiId: id, name: seeded?.[2] ?? name };
+}
+
+export async function loadCategories({ strict = false } = {}) {
+  try {
+    const response = await fetch('/api/v1/categories');
+    if (!response.ok) throw new Error('Não foi possível carregar as categorias.');
+    const { items } = await response.json();
+    return items.map(normalizeCategory);
+  } catch (error) {
+    if (strict) throw error;
+    return DEFAULT_CATEGORIES.map(([id, , name]) => ({ id, apiId: `category_${id}`, name }));
+  }
+}
+
+export function nameCategories(products, categories) {
+  const labels = new Map(categories.map(({ id, name }) => [id, name]));
+  return products.map((product) => ({
+    ...product,
+    category: labels.get(product.categoryId) ?? product.category,
+  }));
+}
+
 const PRODUCT_IMAGES = {
   'hamburgao-duplo': '/assets/burger-figma.png',
   'pao-de-queijo': '/assets/pao-de-queijo.png',
@@ -48,7 +82,7 @@ function productImage(product) {
   if (/p[aã]o de queijo|tapioca/.test(text)) return '/assets/pao-de-queijo.png';
   if (/suco|refresco|lim[aã]o|água|agua|achocolatado|goiaba|salada de frutas/.test(text)) return '/assets/suco-laranja.png';
   if (/hamburg|burger|x-salada|x-burger/.test(text)) return '/assets/burger-figma.png';
-  return '/assets/buns.png';
+  return null;
 }
 
 function productTone(product, categoryId) {
@@ -91,7 +125,8 @@ function applyCatalogOverrides(products) {
 
 function normalizeList(payload) {
   const items = Array.isArray(payload?.items) ? payload.items : payload?.products;
-  return Array.isArray(items) ? items.map(normalizeProduct) : [];
+  if (!Array.isArray(items)) throw new Error('Cardápio em formato inválido.');
+  return items.map(normalizeProduct);
 }
 
 /**
@@ -100,15 +135,15 @@ function normalizeList(payload) {
  * `includeUnavailable` é usado pelo painel da cantina; a loja do aluno só vê
  * itens disponíveis, como a própria API já filtra por padrão.
  */
-export async function loadProducts({ includeUnavailable = false } = {}) {
+export async function loadProducts({ includeUnavailable = false, strict = false } = {}) {
   const query = includeUnavailable ? '?include_unavailable=true' : '';
   try {
     const response = await fetch(`/api/v1/products${query}`);
     if (!response.ok) throw new Error('catalog unavailable');
     const products = normalizeList(await response.json());
-    if (!products.length) throw new Error('empty catalog');
     return applyCatalogOverrides(products);
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     try {
       const response = await fetch('/data/catalog.json');
       if (!response.ok) throw new Error('local catalog unavailable');
@@ -142,16 +177,36 @@ export async function updateCatalogProduct(product) {
       name: product.name,
       description: product.description,
       price: product.price,
-      category_id: `category_${product.categoryId}`,
+      category_id: product.categoryApiId ?? `category_${product.categoryId}`,
     }),
   });
   if (!response.ok) throw new Error(await apiErrorMessage(response, 'Não foi possível salvar o item.'));
 
+  const saved = await response.json();
+  const available = product.available !== false;
+  if (saved.available === available) return normalizeProduct(saved);
+
   const availability = await apiRequest(`/api/v1/products/${encodeURIComponent(product.id)}/availability`, {
     method: 'PATCH',
-    body: JSON.stringify({ available: product.available !== false }),
+    body: JSON.stringify({ available }),
   });
   if (!availability.ok) throw new Error(await apiErrorMessage(availability, 'Não foi possível atualizar a disponibilidade.'));
 
   return normalizeProduct(await availability.json());
+}
+
+/** Adiciona um produto ao cardápio compartilhado. */
+export async function createCatalogProduct(product) {
+  const response = await apiRequest('/api/v1/products', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: product.name,
+      description: product.description,
+      price: product.price,
+      category_id: product.categoryApiId,
+      available: product.available,
+    }),
+  });
+  if (!response.ok) throw new Error(await apiErrorMessage(response, 'Não foi possível adicionar o item.'));
+  return normalizeProduct(await response.json());
 }

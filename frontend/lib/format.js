@@ -4,10 +4,10 @@ export const money = (cents) => new Intl.NumberFormat('pt-BR', { style: 'currenc
 
 export function parsePriceInput(value) {
   const raw = String(value ?? '').trim().replace(/^R\$\s*/i, '').replace(/\s+/g, '');
-  if (!raw) return null;
+  if (!/^(?:\d+(?:[,.]\d{1,2})?|\d{1,3}(?:\.\d{3})+,\d{1,2})$/.test(raw)) return null;
   const normalized = raw.includes(',') ? raw.replace(/\./g, '').replace(',', '.') : raw;
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) : null;
+  const cents = Math.round(Number(normalized) * 100);
+  return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
 }
 
 export function itemCountLabel(count) {

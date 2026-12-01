@@ -10,8 +10,8 @@ const loginModalMarkup = `
       <h2 id="login-title">Entre na sua conta</h2>
       <p class="modal-intro" id="login-description">Acompanhe seus pedidos e monte seu lanche com antecedência.</p>
       <form class="modal-form" data-login-form>
-        <label for="login-email">E-mail ou matrícula</label>
-        <input id="login-email" name="email" type="text" autocomplete="username" placeholder="Digite seu e-mail ou matrícula" required />
+        <label for="login-email">E-mail</label>
+        <input id="login-email" name="email" type="text" autocomplete="username" placeholder="Digite seu e-mail" required />
         <label for="login-password">Senha</label>
         <div class="password-field">
           <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Digite sua senha" required />
@@ -45,7 +45,9 @@ function finishLogin(form, user, message) {
   document.dispatchEvent(new CustomEvent('user-authenticated', { detail: user }));
   window.setTimeout(() => {
     loginModal.close();
-    if (isCanteenUser(user)) window.location.href = '/cantina';
+    if (isCanteenUser(user) && window.location.pathname.replace(/\/$/, '') !== '/cantina') {
+      window.location.href = '/cantina';
+    }
   }, 600);
 }
 

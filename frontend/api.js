@@ -1,7 +1,6 @@
 const ACCESS_TOKEN_KEY = 'sabor-digital-access-token';
 const LOCAL_ACCOUNT_KEY = 'sabor-digital-local-account';
 const ACTIVE_USER_KEY = 'sabor-digital-active-user';
-const CANTEEN_ACCOUNT = { id: 'canteen_admin', name: 'Cantina SESI', email: 'cantina@sabor-digital.local', role: 'canteen', studentId: '', className: 'Administração da cantina' };
 
 export function getAccessToken() {
   return sessionStorage.getItem(ACCESS_TOKEN_KEY);
@@ -75,14 +74,11 @@ export function getSessionUser() {
 }
 
 export function isCanteenUser(user) {
-  return user?.role === 'canteen' || user?.email === CANTEEN_ACCOUNT.email;
+  return user?.role === 'canteen' || user?.role === 'admin';
 }
 
 export async function authenticateLocalUser(email, password) {
-  let account = getLocalAccount(email);
-  if (!account && email.trim().toLowerCase() === CANTEEN_ACCOUNT.email && password === 'CantinaDemo!2026') {
-    account = { ...CANTEEN_ACCOUNT, passwordHash: await hashCredential(password) };
-  }
+  const account = getLocalAccount(email);
   if (!account) return null;
   const passwordHash = await hashCredential(password);
   if (passwordHash !== account.passwordHash) return null;
