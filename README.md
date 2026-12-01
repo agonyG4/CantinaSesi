@@ -2,7 +2,7 @@
 
 Sabor Digital
 
-[Guia de operação da cantina](docs/operacao.md)
+[Guia de operação da cantina](docs/operacao.md) · [Acesso administrativo](docs/operacao.md#configurar-uma-conta-administrativa-própria)
 
 CantinaSesi is a web platform for the SESI/SENAI school cafeteria. The entire
 backend is written in **Rust** and follows a ports-and-adapters

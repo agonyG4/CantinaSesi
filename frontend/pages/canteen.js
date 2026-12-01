@@ -22,6 +22,7 @@ import {
   readLocalOrders,
   updateLocalOrderStatus,
 } from '../lib/orders.js';
+import { openLoginModal } from '../login-modal.js';
 import { renderCanteenMenu } from './canteen-menu.js';
 
 /** Busca os pedidos ativos no servidor. */
@@ -144,13 +145,23 @@ async function renderCanteenOrders() {
 }
 
 export function renderCanteen() {
+  const params = new URLSearchParams(window.location.search);
+  const admin = params.get('acesso') === 'admin';
   const activeUser = getActiveUser();
-  if (!getAccessToken() || !isCanteenUser(activeUser)) {
-    pageShell('canteen', `<section class="access-denied"><span class="section-kicker">ÁREA RESTRITA</span><h1>Acesso da cantina</h1><p>Entre com o usuário administrativo para confirmar pedidos e atualizar os status.</p><button class="primary-action" type="button" data-open-login>Entrar como cantina</button></section>`, { role: 'canteen' });
+  const allowed = admin ? activeUser?.role === 'admin' && !isLocalSession() : isCanteenUser(activeUser);
+  if (!getAccessToken() || !allowed) {
+    pageShell('canteen', `<section class="access-denied">
+      <h1>${admin ? 'Acesso administrativo' : 'Acesso da cantina'}</h1>
+      <p>Entre para gerenciar o cardápio e acompanhar a fila de pedidos.</p>
+      <button class="primary-action" type="button" ${admin ? 'data-open-admin-login' : 'data-open-login'}>
+        ${admin ? 'Entrar como administrador' : 'Entrar como equipe da cantina'}
+      </button>
+    </section>`, { role: 'canteen', showAuth: !admin });
+    if (admin) openLoginModal({ admin: true });
     return;
   }
 
-  const view = new URLSearchParams(window.location.search).get('view') || 'orders';
+  const view = params.get('view') || 'orders';
   if (view === 'menu') { renderCanteenMenu(); return; }
   if (view === 'students') { renderCanteenStudents(); return; }
   renderCanteenOrders();

@@ -1,10 +1,32 @@
 # Operação da Cantina SESI
 
-## Preparar o servidor
+## Testar no seu computador
 
-Em um teste local, `cargo run -p cantina-api` inicia a API com o catálogo e as contas de demonstração. Use as contas descritas em [Autenticação](api/authentication.md) para testar nos dois lados do balcão. Para conectar a escola, configure uma conta própria de administração e um código de inscrição separado. Os campos estão em [.env.example](../.env.example).
+A partir da raiz do projeto, rode um comando em cada terminal.
 
-Preencha `CANTINA_ADMIN_EMAIL`, `CANTINA_ADMIN_PASSWORD` e `CANTINA_STUDENT_SIGNUP_CODE` em um arquivo `.env` privado, usando aspas para valores especiais. A API lê essas variáveis do ambiente. Carregue o arquivo antes de iniciar pela primeira vez ou após um reinício.
+```bash
+cargo run -p cantina-api
+```
+
+```bash
+npm --prefix frontend start
+```
+
+Abra [Sabor Digital](http://127.0.0.1:4173). A API escuta em `127.0.0.1:8080` e o frontend encaminha as chamadas por `/api`.
+
+| Acesso de demonstração | E-mail | Senha |
+| --- | --- | --- |
+| [Administrador](http://127.0.0.1:4173/cantina?acesso=admin) | `admin@example.com` | `AdminDemo!2026` |
+| [Equipe da cantina](http://127.0.0.1:4173/cantina) | `cantina@example.com` | `CanteenDemo!2026` |
+| [Aluno](http://127.0.0.1:4173/login) | `ana@example.com` | `StudentDemo!2026` |
+
+Use essas contas em demonstrações locais. Para fazer um teste completo, abra a sessão da cantina e a sessão do aluno em janelas com armazenamento separado, como uma janela normal e uma privativa. Envie um pedido como aluno, confirme no painel, marque como pronto e compare o código exibido nas duas telas.
+
+## Configurar uma conta administrativa própria
+
+Abra **Entrar como administrador** no rodapé ou acesse `/cantina?acesso=admin`. Esse formulário aceita contas com perfil de administrador. Contas de equipe entram pelo **Acessar painel** do mesmo rodapé.
+
+Preencha `CANTINA_ADMIN_EMAIL` e `CANTINA_ADMIN_PASSWORD` em um arquivo `.env` privado. Use uma senha de 12 a 128 caracteres. Para abrir o cadastro de alunos, configure também um `CANTINA_STUDENT_SIGNUP_CODE` separado. Veja o [.env.example](../.env.example). A API usa a conta própria no lugar das contas de demonstração quando recebe a senha de administrador no ambiente.
 
 ```bash
 set -a
@@ -13,6 +35,8 @@ set +a
 ./scripts/serve-lan.sh start
 ```
 
+Se a API já estiver rodando, a configuração passa a valer na próxima inicialização. Em uma versão anterior ao armazenamento persistente, conclua os pedidos ativos antes de reiniciar.
+
 Distribua o código de cadastro aos alunos autorizados. O formulário em `/cadastro` pede nome, e-mail, matrícula, código e senha. A matrícula deve ser única e pode conter letras, números e hífens. O aluno entra por e-mail. A escola distribui o código de acesso, e o servidor verifica se o código corresponde e se a matrícula está disponível.
 
 Dados de cardápio, pedidos e contas de aluno ficam em `.run/data` por padrão. Configure `CANTINA_DATA_DIR` com um caminho absoluto para manter o mesmo armazenamento ao mudar o diretório de execução. Uma instância da API usa esse diretório por vez. Após a primeira configuração de um administrador próprio, esse diretório exige a senha administrativa no ambiente em cada reinício. As senhas de alunos são armazenadas como hashes Argon2id. Sessões expiram ao reiniciar a API e os usuários entram novamente. Para acesso fora de um ambiente local de testes, configure HTTPS no proxy que serve o site.
@@ -20,7 +44,7 @@ Dados de cardápio, pedidos e contas de aluno ficam em `.run/data` por padrão. 
 ## Operar no navegador
 
 - O aluno escolhe os itens, envia o pedido e acompanha o status em **Meus pedidos**.
-- A equipe abre **Equipe da cantina** no rodapé, entra em `/cantina` e acompanha a fila atualizada automaticamente.
+- A equipe acompanha a fila atualizada automaticamente em `/cantina`. A administração pode usar o mesmo painel após o login dedicado.
 - Em **Gerenciar cardápio**, a equipe cadastra produtos e altera nome, preço, descrição, categoria e disponibilidade.
 - A equipe confirma o pedido, inicia o preparo, marca como pronto e registra a entrega quando o aluno mostra o código. O pagamento é feito no balcão.
 

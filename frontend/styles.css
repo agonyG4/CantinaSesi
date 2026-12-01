@@ -2367,6 +2367,10 @@ body.modal-open {
   font-size: 12px;
 }
 
+.modal-footer[hidden] {
+  display: none;
+}
+
 .modal-footer a,
 .modal-footer button {
   padding: 0;

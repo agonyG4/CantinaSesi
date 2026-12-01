@@ -29,7 +29,7 @@ export function pageShell(active, content, navOptions = {}) {
   const authenticated = Boolean(getAccessToken());
   const effectiveNavOptions = {
     ...navOptions,
-    showAuth: !authenticated,
+    showAuth: navOptions.showAuth ?? !authenticated,
     showLogout: navOptions.showLogout ?? authenticated,
   };
   document.body.innerHTML = `<div class="app-screen-shell">${createNavbar(active, effectiveNavOptions)}<main class="app-main">${content}</main></div>`;

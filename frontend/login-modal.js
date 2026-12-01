@@ -1,4 +1,4 @@
-import { apiErrorMessage, apiRequest, authenticateLocalUser, isCanteenUser, saveActiveUser, setAccessToken } from './api.js';
+import { apiErrorMessage, authenticateLocalUser, isCanteenUser, saveActiveUser, setAccessToken } from './api.js';
 import { createModal } from './modal.js';
 
 const loginModalMarkup = `
@@ -11,7 +11,7 @@ const loginModalMarkup = `
       <p class="modal-intro" id="login-description">Acompanhe seus pedidos e monte seu lanche com antecedência.</p>
       <form class="modal-form" data-login-form>
         <label for="login-email">E-mail</label>
-        <input id="login-email" name="email" type="text" autocomplete="username" placeholder="Digite seu e-mail" required />
+        <input id="login-email" name="email" type="email" autocomplete="username" placeholder="Digite seu e-mail" required />
         <label for="login-password">Senha</label>
         <div class="password-field">
           <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Digite sua senha" required />
@@ -29,7 +29,17 @@ const loginModalMarkup = `
 
 const loginModal = createModal({ name: 'login', markup: loginModalMarkup, focus: '#login-email' });
 
-export function openLoginModal() {
+export function openLoginModal({ admin = false } = {}) {
+  const modal = loginModal.element;
+  const form = modal.querySelector('[data-login-form]');
+  form.dataset.access = admin ? 'admin' : 'standard';
+  modal.querySelector('#login-title').textContent = admin ? 'Entrar como administrador' : 'Entre na sua conta';
+  modal.querySelector('#login-description').textContent = admin
+    ? 'Use a conta de administração da cantina para acessar pedidos e cardápio.'
+    : 'Acompanhe seus pedidos e monte seu lanche com antecedência.';
+  modal.querySelector('.modal-footer').hidden = admin;
+  form.elements.password.value = '';
+  setStatus(form, '');
   loginModal.open();
 }
 
@@ -56,10 +66,10 @@ export function initLoginModal({ onRegister } = {}) {
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
 
-    const loginTrigger = target.closest('[data-open-login], a[href="/login"]');
+    const loginTrigger = target.closest('[data-open-admin-login], [data-open-login], a[href="/login"]');
     if (loginTrigger && !loginTrigger.closest('[data-modal="register"]')) {
       event.preventDefault();
-      openLoginModal();
+      openLoginModal({ admin: loginTrigger.hasAttribute('data-open-admin-login') });
       return;
     }
 
@@ -74,6 +84,9 @@ export function initLoginModal({ onRegister } = {}) {
     const form = event.target instanceof HTMLFormElement ? event.target : null;
     if (!form?.matches('[data-login-form]')) return;
     event.preventDefault();
+    const admin = form.dataset.access === 'admin';
+    const email = form.elements.email.value.trim();
+    const password = form.elements.password.value;
     const submit = form.querySelector('.modal-submit');
     if (submit) submit.disabled = true;
     setStatus(form, 'Entrando...');
@@ -81,26 +94,35 @@ export function initLoginModal({ onRegister } = {}) {
     (async () => {
       let apiFailure = new Error('E-mail ou senha inválidos.');
       try {
-        const response = await apiRequest('/api/v1/auth/login', {
+        const response = await fetch('/api/v1/auth/login', {
           method: 'POST',
-          body: JSON.stringify({
-            email: form.elements.email.value.trim(),
-            password: form.elements.password.value,
-          }),
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password }),
         });
         if (response.ok) {
           const payload = await response.json();
+          if (admin && payload.user?.role !== 'admin') {
+            fetch('/api/v1/auth/logout', {
+              method: 'POST',
+              headers: { Authorization: `Bearer ${payload.access_token}` },
+            }).catch(() => {});
+            setStatus(form, 'Este acesso exige uma conta com perfil de administrador.', 'error');
+            return;
+          }
           setAccessToken(payload.access_token);
           saveActiveUser(payload.user);
           finishLogin(form, payload.user, `Bem-vindo, ${payload.user?.name || 'estudante'}!`);
           return;
         }
-        apiFailure = new Error(await apiErrorMessage(response, 'E-mail ou senha inválidos.'));
+        if (response.status !== 401) {
+          apiFailure = new Error(await apiErrorMessage(response, 'Não foi possível entrar agora.'));
+        }
       } catch (error) {
         apiFailure = error;
       }
 
-      const localUser = await authenticateLocalUser(form.elements.email.value, form.elements.password.value);
+      if (admin) throw apiFailure;
+      const localUser = await authenticateLocalUser(email, password);
       if (!localUser) throw apiFailure;
       setAccessToken(`local:${localUser.id}`);
       saveActiveUser(localUser);
