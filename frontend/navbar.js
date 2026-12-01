@@ -10,10 +10,11 @@ const canteenNavigationLinks = [
   ['Alunos cadastrados', '/cantina?view=students', 'canteen-students'],
 ];
 
+import { readCart } from './lib/cart-storage.js';
+
 function getCartCount() {
   try {
-    const cart = JSON.parse(localStorage.getItem('sabor-digital-cart') || '[]');
-    return cart.reduce((total, item) => total + item.quantity, 0);
+    return readCart().reduce((total, item) => total + item.quantity, 0);
   } catch {
     return 0;
   }
