@@ -1,11 +1,12 @@
 //! Canteen staff endpoints: the live order board.
 //!
 //! Students create orders through `/api/v1/orders`; the cafeteria staff lists
-//! the active ones here and advances their status. The same HTTP contract is
-//! used by the web UI, so the panel is not a special back door.
+//! the active ones here, reviews recent history and advances their status.
+
+use std::time::{Duration, UNIX_EPOCH};
 
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::routing::{get, patch};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -29,6 +30,14 @@ pub struct CanteenOrderListResponse {
 pub struct UpdateOrderStatusRequest {
     /// Target status: `confirmed`, `preparing`, `ready`, `delivered` or `cancelled`.
     pub status: String,
+    /// Staff verified receipt of payment before confirming or delivering.
+    #[serde(default)]
+    pub payment_verified: bool,
+}
+
+#[derive(Deserialize)]
+struct OrderBoardQuery {
+    closed_since_ms: Option<u64>,
 }
 
 /// `GET /api/v1/canteen/orders`
@@ -36,8 +45,9 @@ pub struct UpdateOrderStatusRequest {
     get,
     path = "/api/v1/canteen/orders",
     security(("auth_bearer" = [])),
+    params(("closed_since_ms" = Option<u64>, Query, description = "Also include orders closed on or after this Unix timestamp in milliseconds")),
     responses(
-        (status = 200, description = "Active orders for the cafeteria staff", body = CanteenOrderListResponse),
+        (status = 200, description = "Active orders and optionally recent completed orders", body = CanteenOrderListResponse),
         (status = 401, description = "Authentication required or invalid token", body = ErrorResponse),
         (status = 403, description = "Only canteen staff and admins may list orders", body = ErrorResponse),
     ),
@@ -46,10 +56,14 @@ async fn list_orders(
     State(state): State<AppState>,
     RequestId(request_id): RequestId,
     AuthenticatedSession(context): AuthenticatedSession,
+    Query(query): Query<OrderBoardQuery>,
 ) -> Result<Json<CanteenOrderListResponse>, ApiError> {
+    let since = query
+        .closed_since_ms
+        .and_then(|millis| UNIX_EPOCH.checked_add(Duration::from_millis(millis)));
     let orders = state
         .orders
-        .list_canteen_orders(&context.principal)
+        .list_canteen_board(&context.principal, since)
         .await
         .map_err(|err| ApiError::from(err).with_request_id(request_id))?;
 
@@ -91,7 +105,12 @@ async fn update_status(
 
     let order = state
         .orders
-        .change_status(&context.principal, OrderId::new(id), target)
+        .change_status_with_payment(
+            &context.principal,
+            OrderId::new(id),
+            target,
+            payload.payment_verified,
+        )
         .await
         .map_err(|err| ApiError::from(err).with_request_id(request_id))?;
 

@@ -315,6 +315,12 @@ pub trait OrderRepository: Send + Sync {
     /// Lists the active orders visible to the cafeteria staff.
     async fn list_active_canteen_orders(&self) -> Result<Vec<Order>, RepositoryError>;
 
+    /// Lists delivered and cancelled orders closed since the supplied instant.
+    async fn list_closed_canteen_orders(
+        &self,
+        since: std::time::SystemTime,
+    ) -> Result<Vec<Order>, RepositoryError>;
+
     /// Lists fulfilled orders for aggregate sales statistics.
     async fn list_delivered_orders(&self) -> Result<Vec<Order>, RepositoryError>;
 }

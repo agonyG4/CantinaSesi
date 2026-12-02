@@ -1,5 +1,7 @@
 //! Order endpoints.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
@@ -52,6 +54,20 @@ pub struct OrderResponse {
     items: Vec<OrderItemResponse>,
     #[schema(value_type = String, example = "canteen")]
     payment_method: PaymentMethod,
+    /// Staff recorded receipt of the payment.
+    payment_verified: bool,
+    /// Creation time in milliseconds since the Unix epoch.
+    created_at_ms: u64,
+    /// Closing time in milliseconds since the Unix epoch, when available.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    closed_at_ms: Option<u64>,
+}
+
+fn unix_millis(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|duration| duration.as_millis().try_into().ok())
+        .unwrap_or_default()
 }
 
 impl From<cantina_application::orders::OrderDto> for OrderResponse {
@@ -65,6 +81,9 @@ impl From<cantina_application::orders::OrderDto> for OrderResponse {
             student_name: dto.student_name,
             items: dto.items.into_iter().map(OrderItemResponse::from).collect(),
             payment_method: dto.payment_method,
+            payment_verified: dto.payment_verified,
+            created_at_ms: unix_millis(dto.created_at),
+            closed_at_ms: dto.closed_at.map(unix_millis),
         }
     }
 }

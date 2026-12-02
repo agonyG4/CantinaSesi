@@ -6,6 +6,7 @@ const navigationLinks = [
 
 const canteenNavigationLinks = [
   ['Pedidos', '/cantina', 'canteen'],
+  ['Retirada', '/cantina?view=pickup', 'canteen-pickup'],
   ['Gerenciar cardápio', '/cantina?view=menu', 'canteen-menu'],
 ];
 

@@ -115,8 +115,9 @@ taken from the bearer token, not from a query parameter.
 ## `GET /api/v1/canteen/orders`
 
 Canteen staff and admins only. Lists active orders (pending through ready),
-oldest first, so the board is worked as a queue, with the student display name
-resolved for the counter:
+oldest first. Pass `closed_since_ms` (Unix timestamp in milliseconds) to also
+include delivered and cancelled orders closed since that instant. Each order
+includes `created_at_ms`, `payment_verified`, and `closed_at_ms` when available.
 
 ```json
 {
@@ -151,6 +152,10 @@ Canteen staff and admins only. Advances an order along the state machine:
 ```json
 { "status": "preparing" }
 ```
+
+Staff can send `"payment_verified": true` when moving to `confirmed` or
+`delivered` after checking receipt. The transition and verification are saved
+together.
 
 Response `200` with the updated order. Errors: `404 NOT_FOUND`,
 `409 INVALID_STATUS_TRANSITION`, `422 INVALID_ORDER_STATUS` for an unknown

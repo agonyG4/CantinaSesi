@@ -44,7 +44,8 @@ Dados de cardápio, pedidos e contas de aluno ficam em `.run/data` por padrão. 
 ## Operar no navegador
 
 - O aluno escolhe os itens, envia o pedido e acompanha o status em **Meus pedidos**.
-- A equipe acompanha a fila atualizada automaticamente em `/cantina`. A administração pode usar o mesmo painel após o login dedicado.
+- A equipe acompanha a fila por etapa em `/cantina`. Cada pedido mostra os itens, o tempo de espera e a ação da etapa. A administração pode usar o mesmo painel após o login dedicado.
+- Em **Retirada**, digite o código apresentado pelo aluno. Confira o nome, os itens e o recebimento quando indicado. Use **Entregar pedido** quando estiver pronto. Entregas e cancelamentos ficam em **Concluídos hoje**.
 - Em **Gerenciar cardápio**, a equipe vê as imagens disponíveis e altera nome, preço, descrição, categoria e disponibilidade.
 - A equipe confirma o pedido, inicia o preparo, marca como pronto e registra a entrega quando o aluno mostra o código. Para pedidos via Pix, confira o recebimento na conta da cantina antes de confirmar o pedido.
 

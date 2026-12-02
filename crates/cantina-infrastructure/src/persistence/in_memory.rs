@@ -293,6 +293,22 @@ impl OrderRepository for InMemoryOrderRepository {
             .cloned()
             .collect())
     }
+
+    async fn list_closed_canteen_orders(
+        &self,
+        since: std::time::SystemTime,
+    ) -> Result<Vec<Order>, RepositoryError> {
+        Ok(self
+            .orders
+            .lock()?
+            .values()
+            .filter(|order| {
+                !order.status().is_active()
+                    && order.closed_at().unwrap_or_else(|| order.created_at()) >= since
+            })
+            .cloned()
+            .collect())
+    }
 }
 
 /// All in-memory repositories wired together for composition and tests.

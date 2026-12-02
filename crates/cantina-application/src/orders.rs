@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use tokio::sync::Mutex;
 
@@ -67,6 +68,9 @@ pub struct OrderDto {
     pub pickup_code: PickupCode,
     pub items: Vec<OrderItemDto>,
     pub payment_method: PaymentMethod,
+    pub payment_verified: bool,
+    pub created_at: SystemTime,
+    pub closed_at: Option<SystemTime>,
 }
 
 impl From<&Order> for OrderDto {
@@ -80,6 +84,9 @@ impl From<&Order> for OrderDto {
             pickup_code: order.pickup_code().clone(),
             items: order.items().iter().map(OrderItemDto::from).collect(),
             payment_method: order.payment_method(),
+            payment_verified: order.payment_verified(),
+            created_at: order.created_at(),
+            closed_at: order.closed_at(),
         }
     }
 }
@@ -270,6 +277,15 @@ impl OrderService {
         &self,
         principal: &Principal,
     ) -> Result<Vec<OrderDto>, ApplicationError> {
+        self.list_canteen_board(principal, None).await
+    }
+
+    /// Lists the active queue and, when requested, recent completed orders.
+    pub async fn list_canteen_board(
+        &self,
+        principal: &Principal,
+        closed_since: Option<SystemTime>,
+    ) -> Result<Vec<OrderDto>, ApplicationError> {
         AuthorizationService::require_any_role(principal, &[UserRole::Canteen, UserRole::Admin])?;
         let mut orders = self.orders.list_active_canteen_orders().await?;
         // The board is a queue: the oldest order is prepared first.
@@ -278,6 +294,17 @@ impl OrderService {
                 .cmp(&right.created_at())
                 .then_with(|| left.id().as_str().cmp(right.id().as_str()))
         });
+        if let Some(since) = closed_since {
+            let mut closed = self.orders.list_closed_canteen_orders(since).await?;
+            closed.sort_by(|left, right| {
+                right
+                    .closed_at()
+                    .unwrap_or_else(|| right.created_at())
+                    .cmp(&left.closed_at().unwrap_or_else(|| left.created_at()))
+                    .then_with(|| left.id().as_str().cmp(right.id().as_str()))
+            });
+            orders.extend(closed);
+        }
         let mut items = Vec::with_capacity(orders.len());
         for order in orders {
             items.push(self.with_student_name(order.into()).await);
@@ -295,6 +322,18 @@ impl OrderService {
         id: OrderId,
         target: OrderStatus,
     ) -> Result<OrderDto, ApplicationError> {
+        self.change_status_with_payment(principal, id, target, false)
+            .await
+    }
+
+    /// Advances the order and records staff verification in the same write.
+    pub async fn change_status_with_payment(
+        &self,
+        principal: &Principal,
+        id: OrderId,
+        target: OrderStatus,
+        payment_verified: bool,
+    ) -> Result<OrderDto, ApplicationError> {
         AuthorizationService::require_any_role(principal, &[UserRole::Canteen, UserRole::Admin])?;
         let guard = self.status_changes.lock().await;
         let mut order =
@@ -305,7 +344,10 @@ impl OrderService {
                     resource: "order",
                     id: id.to_string(),
                 })?;
-        order.change_status(target)?;
+        order.change_status_at(target, self.clock.now())?;
+        if payment_verified && matches!(target, OrderStatus::Confirmed | OrderStatus::Delivered) {
+            order.verify_payment();
+        }
         self.orders.save_order(&order).await?;
         drop(guard);
         Ok(self.with_student_name(order.into()).await)

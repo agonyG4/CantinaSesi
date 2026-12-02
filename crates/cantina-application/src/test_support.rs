@@ -276,6 +276,23 @@ impl OrderRepository for MemOrderRepository {
             .cloned()
             .collect())
     }
+
+    async fn list_closed_canteen_orders(
+        &self,
+        since: std::time::SystemTime,
+    ) -> Result<Vec<Order>, RepositoryError> {
+        Ok(self
+            .orders
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|order| {
+                !order.status().is_active()
+                    && order.closed_at().unwrap_or_else(|| order.created_at()) >= since
+            })
+            .cloned()
+            .collect())
+    }
 }
 
 /// In-memory credential repository for application tests.

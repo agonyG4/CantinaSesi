@@ -1801,6 +1801,8 @@ async fn delivered_order_leaves_the_canteen_board() {
     .await;
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(created["payment_method"], "pix_qr");
+    assert_eq!(created["payment_verified"], false);
+    assert!(created["created_at_ms"].as_u64().is_some());
     let (_, _, pending_ranking) = get_from(&router, "/api/v1/orders/popular-products").await;
     assert_eq!(pending_ranking["product_ids"], serde_json::json!([]));
     let uri = format!(
@@ -1814,7 +1816,10 @@ async fn delivered_order_leaves_the_canteen_board() {
             "PATCH",
             &uri,
             &canteen,
-            Some(serde_json::json!({ "status": target })),
+            Some(serde_json::json!({
+                "status": target,
+                "payment_verified": target == "confirmed",
+            })),
         )
         .await;
         assert_eq!(
@@ -1823,6 +1828,7 @@ async fn delivered_order_leaves_the_canteen_board() {
             "transition to {target} must succeed"
         );
         assert_eq!(updated["payment_method"], "pix_qr");
+        assert_eq!(updated["payment_verified"], true);
     }
 
     let (status, _, json) = authenticated_get(&router, "/api/v1/canteen/orders", &canteen).await;
@@ -1831,6 +1837,26 @@ async fn delivered_order_leaves_the_canteen_board() {
         json["items"].as_array().unwrap().is_empty(),
         "delivered orders are no longer active"
     );
+    let (status, _, history) = authenticated_get(
+        &router,
+        "/api/v1/canteen/orders?closed_since_ms=0",
+        &canteen,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(history["items"][0]["id"], created["id"]);
+    assert_eq!(history["items"][0]["status"], "delivered");
+    assert_eq!(history["items"][0]["payment_verified"], true);
+    assert!(history["items"][0]["closed_at_ms"].as_u64() >= created["created_at_ms"].as_u64());
+
+    let (_, _, future_history) = authenticated_get(
+        &router,
+        "/api/v1/canteen/orders?closed_since_ms=4000000000000",
+        &canteen,
+    )
+    .await;
+    assert_eq!(future_history["items"], serde_json::json!([]));
+
     let (status, _, ranking) = get_from(&router, "/api/v1/orders/popular-products").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(

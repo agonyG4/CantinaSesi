@@ -190,6 +190,10 @@ pub struct Order {
     created_at: SystemTime,
     #[serde(default)]
     payment_method: PaymentMethod,
+    #[serde(default)]
+    payment_verified: bool,
+    #[serde(default)]
+    closed_at: Option<SystemTime>,
 }
 
 impl Order {
@@ -217,6 +221,8 @@ impl Order {
             pickup_code,
             created_at,
             payment_method: PaymentMethod::default(),
+            payment_verified: false,
+            closed_at: None,
         })
     }
 
@@ -229,6 +235,21 @@ impl Order {
     /// Returns the payment instructions selected at checkout.
     pub fn payment_method(&self) -> PaymentMethod {
         self.payment_method
+    }
+
+    /// Whether staff recorded receipt of payment.
+    pub fn payment_verified(&self) -> bool {
+        self.payment_verified
+    }
+
+    /// Records a successful payment check by the cafeteria staff.
+    pub fn verify_payment(&mut self) {
+        self.payment_verified = true;
+    }
+
+    /// Time the order was delivered or cancelled, if recorded.
+    pub fn closed_at(&self) -> Option<SystemTime> {
+        self.closed_at
     }
 
     /// Returns the order identifier.
@@ -271,8 +292,20 @@ impl Order {
 
     /// Moves the order to `target` when the transition is legal.
     pub fn change_status(&mut self, target: OrderStatus) -> Result<(), OrderError> {
+        self.change_status_at(target, SystemTime::now())
+    }
+
+    /// Moves the order to the next stage and records when terminal orders close.
+    pub fn change_status_at(
+        &mut self,
+        target: OrderStatus,
+        now: SystemTime,
+    ) -> Result<(), OrderError> {
         if self.status.can_transition_to(target) {
             self.status = target;
+            if !target.is_active() {
+                self.closed_at = Some(now);
+            }
             Ok(())
         } else {
             Err(OrderError::InvalidStatusTransition {

@@ -22,28 +22,6 @@ export function orderStatusLabel(status) {
   return (orderStatusLabels[status] || orderStatusLabels.pending).toUpperCase();
 }
 
-const allowedTransitions = {
-  pending: ['confirmed', 'cancelled'],
-  confirmed: ['preparing', 'cancelled'],
-  preparing: ['ready'],
-  ready: ['delivered'],
-  delivered: [],
-  cancelled: [],
-};
-
-/**
- * Opções do painel da cantina: o status atual (somente leitura) seguido dos
- * próximos status que a API aceita. Transições inválidas seriam recusadas com
- * 409, então nem aparecem.
- */
-export function nextStatusOptions(currentStatus) {
-  const currentLabel = orderStatusLabels[currentStatus] || 'Status atual';
-  const next = (allowedTransitions[currentStatus] || [])
-    .map((value) => `<option value="${value}">${orderStatusLabels[value]}</option>`)
-    .join('');
-  return `<option value="" selected disabled>${currentLabel}</option>${next}`;
-}
-
 export function orderIdLabel(order) {
   const pickupCode = order && typeof order === 'object' ? order.pickup_code : null;
   if (pickupCode) return `Pedido ${pickupCode}`;
@@ -78,12 +56,23 @@ export function readLocalOrders() {
   return current ? [current] : [];
 }
 
-export function updateLocalOrderStatus(id, status) {
-  const updatedAt = new Date().toISOString();
-  const orders = readLocalOrders().map((order) => order.id === id ? { ...order, status, updatedAt } : order);
-  localStorage.setItem(ORDERS_KEY, JSON.stringify(orders));
+export function updateLocalOrderStatus(id, status, paymentVerified = false) {
+  const now = Date.now();
+  const orders = readLocalOrders();
+  const currentOrder = orders.find((order) => order.id === id);
+  if (!currentOrder) throw new Error('Pedido não encontrado.');
+  const updated = {
+    ...currentOrder,
+    status,
+    payment_verified: paymentVerified || Boolean(currentOrder.payment_verified),
+    updatedAt: new Date(now).toISOString(),
+    ...(['delivered', 'cancelled'].includes(status) ? { closed_at_ms: now } : {}),
+  };
+  const nextOrders = orders.map((order) => order.id === id ? updated : order);
+  localStorage.setItem(ORDERS_KEY, JSON.stringify(nextOrders));
   const current = readJson(CURRENT_ORDER_KEY, null);
-  if (current?.id === id) localStorage.setItem(CURRENT_ORDER_KEY, JSON.stringify({ ...current, status, updatedAt }));
+  if (current?.id === id) localStorage.setItem(CURRENT_ORDER_KEY, JSON.stringify(updated));
+  return updated;
 }
 
 function createPickupCode() {
@@ -100,6 +89,7 @@ export function createLocalOrder(cart) {
     student_name: user?.name || 'Aluno',
     student_email: user?.email || '',
     status: 'pending',
+    created_at_ms: Date.now(),
     total: cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
     pickup_code: createPickupCode(),
     items: cart.map((item) => ({ product_id: item.productId, product_name: item.name, unit_price: item.unitPrice, quantity: item.quantity })),

@@ -9,6 +9,7 @@ const pageTitles = {
   cart: 'Carrinho',
   orders: 'Meus pedidos',
   canteen: 'Painel da cantina',
+  'canteen-pickup': 'Retirada no balcão',
   'canteen-menu': 'Painel da cantina',
   'canteen-students': 'Painel da cantina',
 };
