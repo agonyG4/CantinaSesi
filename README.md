@@ -78,9 +78,10 @@ Prices are always integer centavos (`--price-cents 1200` = R$ 12,00); products
 are disabled via availability rather than deleted.
 
 The read-only catalog endpoints are described in `docs/api/catalog.md`, the
-administrative mutations in `docs/api/catalog-administration.md`, the
-authentication contract in `docs/api/authentication.md`, and all of them in
-the OpenAPI document served by the API at `GET /api/openapi.json`.
+administrative mutations in `docs/api/catalog-administration.md`, orders and
+the canteen board in `docs/api/orders.md`, the authentication contract in
+`docs/api/authentication.md`, and all of them in the OpenAPI document served
+by the API at `GET /api/openapi.json`.
 
 ## Acessar de outro PC da rede
 
@@ -106,6 +107,14 @@ Sem o script, o equivalente manual é:
 ```bash
 CANTINA_BIND_ADDRESS=0.0.0.0:8080 cargo run --release -p cantina-api
 CANTINA_API_URL=http://127.0.0.1:8080 PORT=4173 node frontend/server.mjs
+```
+
+O cardápio do frontend vem da API. O arquivo `frontend/data/catalog.json` é
+apenas o snapshot usado quando a API está fora do ar; depois de mudar o seed do
+backend, regenere-o com:
+
+```bash
+node scripts/sync-catalog.mjs   # com a API rodando em 127.0.0.1:8080
 ```
 
 Se outro PC não conseguir conectar, verifique o firewall da máquina host

@@ -42,11 +42,9 @@ async fn main() -> anyhow::Result<()> {
     let repositories = if let Some(password) = &admin_password {
         let email =
             optional_env("CANTINA_ADMIN_EMAIL")?.unwrap_or_else(|| "admin@example.com".into());
-        InMemoryRepositories::with_admin(
-            normalize_email(&email),
-            SecretString::from(password.as_str()),
-        )
-        .await
+        let email = normalize_email(&email);
+        tracing::info!(%email, "administrator account configured; demo accounts disabled");
+        InMemoryRepositories::with_admin(email, SecretString::from(password.as_str())).await
     } else {
         InMemoryRepositories::with_seed_data().await
     }

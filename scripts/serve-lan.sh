@@ -14,6 +14,17 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Carrega a configuração privada (admin, código de cadastro, diretório de dados)
+# antes de subir os processos, para que a conta administrativa do .env valha
+# tanto neste script quanto em um start manual.
+if [[ -f "$repo_root/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$repo_root/.env"
+  set +a
+fi
+
 run_dir="$repo_root/.run"
 log_dir="$run_dir/logs"
 backend_pid_file="$run_dir/backend.pid"
@@ -124,6 +135,11 @@ status() {
   echo "Acesse de qualquer PC da rede:"
   echo "  http://$host:$frontend_port"
   echo "  API direta: http://$host:$api_port/health"
+  if [[ -n "${CANTINA_ADMIN_EMAIL:-}" ]]; then
+    echo "Admin: $CANTINA_ADMIN_EMAIL (senha em $repo_root/.env)"
+  else
+    echo "Admin: contas de demonstração (admin@example.com)"
+  fi
   echo "Logs: $log_dir"
   warn_firewall
   return "$ok"

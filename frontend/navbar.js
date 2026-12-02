@@ -8,8 +8,10 @@ const canteenNavigationLinks = [
   ['Pedidos', '/cantina', 'canteen'],
   ['Retirada', '/cantina?view=pickup', 'canteen-pickup'],
   ['Gerenciar cardápio', '/cantina?view=menu', 'canteen-menu'],
+  ['Ver loja', '/cardapio', 'menu'],
 ];
 
+import { getSessionUser, isCanteenUser } from './api.js';
 import { readCart } from './lib/cart-storage.js';
 
 function getCartCount() {
@@ -25,8 +27,22 @@ function navLink([label, href, key], activePage) {
   return `<a class="app-nav-link${isActive ? ' is-active' : ''}" href="${href}"${isActive ? ' aria-current="page"' : ''}>${label}</a>`;
 }
 
+function hasStaffSession() {
+  try {
+    return isCanteenUser(getSessionUser());
+  } catch {
+    return false;
+  }
+}
+
 export function createNavbar(activePage = '', { showAuth = false, role = 'student', showLogout = false } = {}) {
-  const links = (role === 'canteen' ? canteenNavigationLinks : navigationLinks)
+  // Quem é da cantina continua com acesso à loja; quem está na loja
+  // (cardápio, carrinho, pedidos) ganha um atalho de volta para o painel.
+  const staff = hasStaffSession();
+  const links = [
+    ...(role === 'canteen' ? canteenNavigationLinks : navigationLinks),
+    ...(role !== 'canteen' && staff ? [['Painel da cantina', '/cantina', 'canteen']] : []),
+  ]
     .map((link) => navLink(link, activePage))
     .join('');
 

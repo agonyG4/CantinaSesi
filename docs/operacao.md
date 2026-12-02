@@ -20,6 +20,12 @@ Abra [Sabor Digital](http://127.0.0.1:4173). A API escuta em `127.0.0.1:8080` e 
 | [Equipe da cantina](http://127.0.0.1:4173/cantina) | `cantina@example.com` | `CanteenDemo!2026` |
 | [Aluno](http://127.0.0.1:4173/login) | `ana@example.com` | `StudentDemo!2026` |
 
+> **Conta administrativa própria muda o acesso de demonstração.** Se o
+> ambiente tiver `CANTINA_ADMIN_EMAIL`/`CANTINA_ADMIN_PASSWORD` (por exemplo,
+> no `.env` carregado pelo `scripts/serve-lan.sh`), as contas de **equipe** e
+> **aluno** da tabela deixam de existir e a linha **Administrador** passa a
+> valer o e-mail e a senha configurados no `.env`.
+
 Use essas contas em demonstrações locais. Para fazer um teste completo, abra a sessão da cantina e a sessão do aluno em janelas com armazenamento separado, como uma janela normal e uma privativa. Envie um pedido como aluno, confirme no painel, marque como pronto e compare o código exibido nas duas telas.
 
 ## Configurar uma conta administrativa própria
