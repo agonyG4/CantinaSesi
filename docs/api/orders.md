@@ -38,9 +38,14 @@ Request:
 {
   "items": [
     { "product_id": "product_hamburgao_duplo", "quantity": 2 }
-  ]
+  ],
+  "payment_method": "canteen"
 }
 ```
+
+`payment_method` accepts `canteen` (the default for existing clients and orders),
+`pix` (copy and paste), and `pix_qr` (scan). It records the selected instructions.
+The canteen checks receipt of Pix before confirming the order.
 
 Response `201 Created` (with a `Location` header):
 
@@ -65,6 +70,11 @@ Response `201 Created` (with a `Location` header):
 Errors: `403` for non-student roles, `409 PRODUCT_UNAVAILABLE` for an unknown
 or disabled product, `422 EMPTY_ORDER` / `422 INVALID_QUANTITY` for an invalid
 payload.
+
+## `GET /api/v1/orders/popular-products`
+
+Public catalog ranking. Returns `{ "product_ids": [...] }` with up to eight
+available products ordered by units sold in delivered orders.
 
 ## `GET /api/v1/orders/{id}`
 

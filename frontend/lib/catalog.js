@@ -65,7 +65,7 @@ const PRODUCT_IMAGES = {
 };
 
 const featuredSlots = [
-  { id: 'product_hamburgao_duplo', tag: 'MAIS PEDIDO', tagClass: 'tag-red' },
+  { id: 'product_hamburgao_duplo', tag: 'DESTAQUE', tagClass: 'tag-red' },
   { id: 'product_pao_de_queijo', tag: 'RÁPIDO', tagClass: 'tag-yellow' },
   { id: 'product_suco_laranja', tag: 'BEBIDA', tagClass: 'tag-black' },
 ];

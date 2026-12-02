@@ -169,6 +169,16 @@ impl OrderItem {
     }
 }
 
+/// Payment instructions selected at checkout.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentMethod {
+    #[default]
+    Canteen,
+    Pix,
+    PixQr,
+}
+
 /// A student order placed at the cafeteria.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Order {
@@ -178,6 +188,8 @@ pub struct Order {
     status: OrderStatus,
     pickup_code: PickupCode,
     created_at: SystemTime,
+    #[serde(default)]
+    payment_method: PaymentMethod,
 }
 
 impl Order {
@@ -204,7 +216,19 @@ impl Order {
             status: OrderStatus::Pending,
             pickup_code,
             created_at,
+            payment_method: PaymentMethod::default(),
         })
+    }
+
+    /// Records the customer's choice without asserting that funds were received.
+    pub fn with_payment_method(mut self, method: PaymentMethod) -> Self {
+        self.payment_method = method;
+        self
+    }
+
+    /// Returns the payment instructions selected at checkout.
+    pub fn payment_method(&self) -> PaymentMethod {
+        self.payment_method
     }
 
     /// Returns the order identifier.

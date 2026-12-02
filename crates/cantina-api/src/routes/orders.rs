@@ -11,7 +11,7 @@ use utoipa::ToSchema;
 
 use cantina_application::orders::{CreateOrderCommand, OrderItemInput};
 use cantina_core::catalog::ProductId;
-use cantina_core::orders::OrderId;
+use cantina_core::orders::{OrderId, PaymentMethod};
 
 use super::auth::{AuthenticatedSession, RequestId};
 use crate::error::{ApiError, ErrorResponse};
@@ -50,6 +50,8 @@ pub struct OrderResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     student_name: Option<String>,
     items: Vec<OrderItemResponse>,
+    #[schema(value_type = String, example = "canteen")]
+    payment_method: PaymentMethod,
 }
 
 impl From<cantina_application::orders::OrderDto> for OrderResponse {
@@ -62,6 +64,7 @@ impl From<cantina_application::orders::OrderDto> for OrderResponse {
             student_id: dto.student_id.to_string(),
             student_name: dto.student_name,
             items: dto.items.into_iter().map(OrderItemResponse::from).collect(),
+            payment_method: dto.payment_method,
         }
     }
 }
@@ -83,6 +86,40 @@ pub struct CreateOrderItemRequest {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateOrderRequest {
     pub items: Vec<CreateOrderItemRequest>,
+    /// One of canteen, pix (copy and paste), or pix_qr (scan).
+    #[serde(default)]
+    #[schema(value_type = String, example = "canteen")]
+    pub payment_method: PaymentMethod,
+}
+
+/// Public catalog ranking, without student or order identifiers.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PopularProductsResponse {
+    product_ids: Vec<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/orders/popular-products",
+    responses(
+        (status = 200, description = "Available products ranked by units sold", body = PopularProductsResponse),
+    ),
+)]
+pub(super) async fn popular_products(
+    State(state): State<AppState>,
+    RequestId(request_id): RequestId,
+) -> Result<Json<PopularProductsResponse>, ApiError> {
+    let products = state
+        .orders
+        .popular_products()
+        .await
+        .map_err(|err| ApiError::from(err).with_request_id(request_id))?;
+    Ok(Json(PopularProductsResponse {
+        product_ids: products
+            .into_iter()
+            .map(|product| product.to_string())
+            .collect(),
+    }))
 }
 
 /// `GET /api/v1/orders`
@@ -155,6 +192,7 @@ async fn create_order(
                         quantity: item.quantity,
                     })
                     .collect(),
+                payment_method: payload.payment_method,
             },
         )
         .await
@@ -205,6 +243,7 @@ async fn get_order(
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list_orders).post(create_order))
+        .route("/popular-products", get(popular_products))
         .route("/{id}", get(get_order))
         .layer(axum::extract::DefaultBodyLimit::max(32 * 1024))
 }

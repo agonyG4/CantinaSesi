@@ -265,6 +265,17 @@ impl OrderRepository for MemOrderRepository {
             .cloned()
             .collect())
     }
+
+    async fn list_delivered_orders(&self) -> Result<Vec<Order>, RepositoryError> {
+        Ok(self
+            .orders
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|order| order.status() == cantina_core::orders::OrderStatus::Delivered)
+            .cloned()
+            .collect())
+    }
 }
 
 /// In-memory credential repository for application tests.

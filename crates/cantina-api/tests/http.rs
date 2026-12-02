@@ -1724,6 +1724,7 @@ async fn student_order_appears_on_the_canteen_board() {
     let created = create_student_order(&router, &student).await;
     assert_eq!(created["status"], "pending");
     assert_eq!(created["total"], 500);
+    assert_eq!(created["payment_method"], "canteen");
     assert_eq!(created["items"][0]["product_name"], "Brigadeiro");
     assert!(created["pickup_code"].as_str().unwrap().len() >= 4);
 
@@ -1787,14 +1788,28 @@ async fn delivered_order_leaves_the_canteen_board() {
     let router = router().await;
     let student = student_token(&router).await;
     let canteen = canteen_token(&router).await;
-    let created = create_student_order(&router, &student).await;
+    let (status, _, created) = authed_request(
+        &router,
+        "POST",
+        "/api/v1/orders",
+        &student,
+        Some(serde_json::json!({
+            "items": [{ "product_id": "product_brigadeiro", "quantity": 2 }],
+            "payment_method": "pix_qr",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["payment_method"], "pix_qr");
+    let (_, _, pending_ranking) = get_from(&router, "/api/v1/orders/popular-products").await;
+    assert_eq!(pending_ranking["product_ids"], serde_json::json!([]));
     let uri = format!(
         "/api/v1/canteen/orders/{}/status",
         created["id"].as_str().unwrap()
     );
 
     for target in ["confirmed", "preparing", "ready", "delivered"] {
-        let (status, _, _) = authed_request(
+        let (status, _, updated) = authed_request(
             &router,
             "PATCH",
             &uri,
@@ -1807,6 +1822,7 @@ async fn delivered_order_leaves_the_canteen_board() {
             StatusCode::OK,
             "transition to {target} must succeed"
         );
+        assert_eq!(updated["payment_method"], "pix_qr");
     }
 
     let (status, _, json) = authenticated_get(&router, "/api/v1/canteen/orders", &canteen).await;
@@ -1814,6 +1830,12 @@ async fn delivered_order_leaves_the_canteen_board() {
     assert!(
         json["items"].as_array().unwrap().is_empty(),
         "delivered orders are no longer active"
+    );
+    let (status, _, ranking) = get_from(&router, "/api/v1/orders/popular-products").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        ranking["product_ids"],
+        serde_json::json!(["product_brigadeiro"])
     );
 }
 

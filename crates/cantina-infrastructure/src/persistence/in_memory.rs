@@ -11,7 +11,7 @@ use cantina_application::ports::{
     RepositoryError, UserRepository,
 };
 use cantina_core::catalog::{Category, CategoryId, Product, ProductId};
-use cantina_core::orders::{Order, OrderId};
+use cantina_core::orders::{Order, OrderId, OrderStatus};
 use cantina_core::users::{User, UserId, UserRole, UserStatus};
 
 use super::snapshot::{DataDirectory, Snapshot};
@@ -280,6 +280,16 @@ impl OrderRepository for InMemoryOrderRepository {
             .lock()?
             .values()
             .filter(|order| order.status().is_active())
+            .cloned()
+            .collect())
+    }
+
+    async fn list_delivered_orders(&self) -> Result<Vec<Order>, RepositoryError> {
+        Ok(self
+            .orders
+            .lock()?
+            .values()
+            .filter(|order| order.status() == OrderStatus::Delivered)
             .cloned()
             .collect())
     }

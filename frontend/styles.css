@@ -2736,8 +2736,285 @@ body.modal-open {
   }
 }
 
-.checkout-payment {
-  margin: 14px 0 16px;
+.order-highlights {
+  margin-block: 18px 28px;
+  padding: clamp(16px, 3vw, 28px);
+  border: 1px solid #f3d8ce;
+  border-radius: var(--radius-xl);
+  background: radial-gradient(ellipse at 95% 0%, #ffe8c4, transparent 55%), #fff8f1;
+  animation: component-enter 220ms ease-out both;
+}
+
+.order-highlights-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 18px;
+}
+
+.order-highlights-header h2 {
+  font-size: clamp(1.4rem, 3vw, 2rem);
+  letter-spacing: -.045em;
+}
+
+.order-highlights-header a {
+  color: var(--red-deep);
+  font-size: .875rem;
+  font-weight: 750;
+}
+
+.order-highlights-header a:hover {
+  text-decoration: underline;
+  text-underline-offset: .25em;
+}
+
+.highlight-section > h3 {
+  margin-bottom: 9px;
+  color: var(--ink-soft);
+  font-size: .94rem;
+}
+
+.highlight-offers {
+  margin-top: 16px;
+}
+
+.highlight-offers > p {
   color: var(--ink-soft);
   font-size: .875rem;
+}
+
+.highlight-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(min(83%, 230px), 1fr);
+  gap: 10px;
+  overflow-x: auto;
+  padding: 4px 3px 9px;
+  scroll-padding-inline: 3px;
+  scroll-snap-type: x proximity;
+}
+
+.highlight-product {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 8px;
+  border: 1px solid #f0e2da;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  scroll-snap-align: start;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.highlight-product:hover, .highlight-product:focus-within {
+  border-color: #e7ac9c;
+  box-shadow: 0 5px 14px #41271912;
+  transform: translateY(-2px);
+}
+
+.highlight-picture, .canteen-thumb-frame, .canteen-photo-frame {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.highlight-picture {
+  height: 60px;
+  border-radius: var(--radius-md);
+}
+
+.highlight-picture img, .canteen-thumb-frame img, .canteen-photo-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.highlight-copy h3 {
+  margin-bottom: 4px;
+  font-size: .88rem;
+  line-height: 1.2;
+  text-wrap: wrap;
+}
+
+.highlight-price {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 7px;
+  align-items: baseline;
+  color: var(--red-deep);
+  font-size: .85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.highlight-price del {
+  color: var(--ink-soft);
+  font-size: .73rem;
+}
+
+.highlight-add {
+  display: grid;
+  width: 39px;
+  height: 39px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: #fbe6e2;
+  color: var(--red-deep);
+  font-size: 1.2rem;
+  font-weight: 750;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.highlight-add:hover { background: var(--red-deep); color: white; }
+.highlight-add:active { transform: scale(.91); }
+.highlight-add:disabled { background: var(--green-soft); color: #195732; cursor: default; }
+
+.canteen-edit-item {
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.canteen-edit-item:hover, .canteen-edit-item[open] {
+  border-color: #e9c6bb;
+  box-shadow: 0 4px 16px #4e2a1c0d;
+}
+
+.canteen-thumb-frame {
+  width: 52px;
+  height: 48px;
+  border-radius: var(--radius-sm);
+}
+
+.canteen-editor-picture {
+  margin-top: 14px;
+}
+
+.canteen-photo-frame {
+  height: clamp(100px, 20vw, 164px);
+  padding: 8px;
+  border-radius: var(--radius-md);
+}
+
+.no-product-image {
+  padding: 3px;
+  color: var(--ink-soft);
+  font-size: .64rem;
+  text-align: center;
+}
+
+.checkout-methods {
+  min-inline-size: 0;
+  margin: 12px 0 16px;
+  padding: 0;
+  border: 0;
+}
+
+.checkout-methods legend {
+  margin-bottom: 9px;
+  padding: 0;
+  font-weight: 750;
+}
+
+.checkout-methods .payment-option {
+  min-height: 54px;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+
+.checkout-methods .payment-option:has(input:focus-visible) {
+  box-shadow: var(--focus-ring);
+}
+
+.checkout-methods .payment-option:has(input:disabled) {
+  color: var(--ink-soft);
+  opacity: .65;
+  cursor: default;
+}
+
+.checkout-methods .payment-option small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-soft);
+  font-size: .77rem;
+}
+
+.payment-instructions {
+  display: grid;
+  gap: 10px;
+  margin-block: 12px;
+  padding: 14px;
+  border: 1px solid #e7dace;
+  border-radius: var(--radius-lg);
+  background: #fffbf4;
+  font-size: .875rem;
+  animation: component-enter 200ms ease-out both;
+}
+
+.payment-qr {
+  justify-self: center;
+  max-width: 100%;
+  height: auto;
+  border: 8px solid white;
+  border-radius: var(--radius-sm);
+}
+
+.payment-instructions textarea {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: white;
+  font-family: monospace;
+  resize: vertical;
+}
+
+.payment-instructions button {
+  justify-self: start;
+}
+
+.payment-notice, .canteen-order-payment, #current-order-payment:not(:empty) {
+  color: var(--ink-soft);
+  font-size: .82rem;
+}
+
+.payment-notice:not(:empty), .canteen-order-payment, #current-order-payment:not(:empty) {
+  margin-top: 8px;
+}
+
+.catalog-product, .cart-item {
+  transition: box-shadow 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+
+.catalog-product:focus-within, .cart-item:focus-within {
+  box-shadow: 0 0 0 2px #d923233d;
+}
+
+.canteen-edit-item[open] .canteen-editor-picture,
+.canteen-edit-item[open] form {
+  animation: component-enter 180ms ease-out both;
+}
+
+@keyframes component-enter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 430px) {
+  .canteen-edit-item summary {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: 6px 9px;
+  }
+
+  .canteen-edit-item .catalog-availability {
+    grid-column: 3;
+    justify-self: start;
+    margin-left: 0;
+  }
 }

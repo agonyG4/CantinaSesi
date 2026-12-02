@@ -2,6 +2,7 @@
 
 import { apiErrorMessage, apiRequest, getAccessToken, getSessionUser, isLocalSession } from '../api.js';
 import { pageShell } from '../lib/app-shell.js';
+import { loadProducts } from '../lib/catalog.js';
 import { escapeHtml } from '../lib/dom.js';
 import { itemCountLabel, money } from '../lib/format.js';
 import {
@@ -13,9 +14,12 @@ import {
   readLocalOrders,
 } from '../lib/orders.js';
 import { readJson, PROFILE_KEY } from '../lib/storage.js';
+import { bindPixCopy, paymentInstructions, paymentLabel } from '../lib/payment.js';
+import { loadStorefront, renderOrderHighlights } from '../lib/storefront.js';
 import { openProfileModal } from '../profile-modal.js';
 
 let orderRefreshTimer;
+const highlights = '<section class="order-highlights" id="order-highlights" aria-label="Destaques e promoções" hidden></section>';
 
 function loadProfile() {
   const user = getSessionUser();
@@ -71,7 +75,8 @@ export function renderOrders() {
       <h1>Meus pedidos</h1>
       <p>Entre para acompanhar seus pedidos e ver o código de retirada.</p>
       <button class="primary-action" type="button" data-open-login>Entrar</button>
-    </section>`);
+    </section>${highlights}`);
+    renderOrderHighlights(document.querySelector('#order-highlights'), loadProducts());
     return;
   }
 
@@ -80,10 +85,12 @@ export function renderOrders() {
   const initial = escapeHtml(profile.name.trim().charAt(0).toUpperCase() || 'E');
   pageShell('orders', `
     <section class="page-heading"><h1>Olá, ${firstName}</h1><p>Acompanhe seus pedidos da cantina.</p></section>
+    ${highlights}
     <section class="orders-layout">
       <section class="current-order">
         <h2>Pedido atual</h2>
         <div id="current-order-content"><p class="loading-note">Consultando pedidos…</p></div>
+        <div id="current-order-payment"></div>
         <p class="order-last-updated" id="order-last-updated" role="status"></p>
         <button class="refresh-order" type="button" data-refresh-order>Atualizar status</button>
       </section>
@@ -98,6 +105,9 @@ export function renderOrders() {
   `);
 
   const current = document.querySelector('#current-order-content');
+  const payment = document.querySelector('#current-order-payment');
+  renderOrderHighlights(document.querySelector('#order-highlights'), loadProducts());
+  const storefront = loadStorefront();
   const history = document.querySelector('#order-history-content');
   const updated = document.querySelector('#order-last-updated');
   const refreshButton = document.querySelector('[data-refresh-order]');
@@ -116,6 +126,15 @@ export function renderOrders() {
         const order = active ?? orders[0];
         current.innerHTML = order ? trackingMarkup(order) : emptyOrderMarkup();
         history.innerHTML = orderHistoryMarkup(orders);
+        payment.replaceChildren();
+        if (order && order.payment_method && order.payment_method !== 'canteen') {
+          if (order.status === 'pending') {
+            payment.innerHTML = paymentInstructions(order, (await storefront).pix);
+            bindPixCopy(payment);
+          } else {
+            payment.textContent = `Forma de pagamento: ${paymentLabel(order.payment_method)}`;
+          }
+        }
         previous = snapshot;
       }
       updated.textContent = '';

@@ -24,6 +24,7 @@ import {
 } from '../lib/orders.js';
 import { openLoginModal } from '../login-modal.js';
 import { renderCanteenMenu } from './canteen-menu.js';
+import { paymentLabel } from '../lib/payment.js';
 
 /** Busca os pedidos ativos no servidor. */
 async function fetchCanteenOrders() {
@@ -49,7 +50,10 @@ async function changeOrderStatus(id, status) {
 function canteenOrderCard(order) {
   const studentName = order.student_name || order.student_email || order.student_id || 'Aluno';
   const itemCount = order.items?.reduce((total, item) => total + (item.quantity || 0), 0) || 0;
-  return `<article class="canteen-order-card"><div class="canteen-order-heading"><div><span class="canteen-order-id">${escapeHtml(orderIdLabel(order))}</span><h2>${escapeHtml(studentName)}</h2><p>${itemCountLabel(itemCount)} • ${money(order.total || 0)}</p></div><div class="canteen-pickup"><span>Retirada</span><strong>${escapeHtml(order.pickup_code || '—')}</strong></div></div><p class="canteen-order-items">${escapeHtml(orderItemsLabel(order))}</p><label class="canteen-status-label" for="status-${escapeHtml(order.id)}">Atualizar status<select id="status-${escapeHtml(order.id)}" data-order-id="${escapeHtml(order.id)}">${nextStatusOptions(order.status)}</select></label></article>`;
+  const payment = order.payment_method === 'pix' || order.payment_method === 'pix_qr'
+    ? `${paymentLabel(order.payment_method)} · Confira o recebimento antes de confirmar.`
+    : 'Pagamento no balcão';
+  return `<article class="canteen-order-card"><div class="canteen-order-heading"><div><span class="canteen-order-id">${escapeHtml(orderIdLabel(order))}</span><h2>${escapeHtml(studentName)}</h2><p>${itemCountLabel(itemCount)} • ${money(order.total || 0)}</p></div><div class="canteen-pickup"><span>Retirada</span><strong>${escapeHtml(order.pickup_code || '—')}</strong></div></div><p class="canteen-order-items">${escapeHtml(orderItemsLabel(order))}</p><p class="canteen-order-payment">${escapeHtml(payment)}</p><label class="canteen-status-label" for="status-${escapeHtml(order.id)}">Atualizar status<select id="status-${escapeHtml(order.id)}" data-order-id="${escapeHtml(order.id)}">${nextStatusOptions(order.status)}</select></label></article>`;
 }
 
 function renderCanteenStudents() {

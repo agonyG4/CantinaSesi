@@ -5,6 +5,7 @@ import { bindAddButtons } from '../lib/cart.js';
 import { productCard } from '../lib/cards.js';
 import { loadCategories, loadProducts, nameCategories } from '../lib/catalog.js';
 import { escapeHtml } from '../lib/dom.js';
+import { renderOrderHighlights } from '../lib/storefront.js';
 
 const normalizedSearch = (value) => value.toLocaleLowerCase('pt-BR')
   .normalize('NFD').replace(/\p{Diacritic}/gu, '');
@@ -15,6 +16,7 @@ export async function renderMenu() {
       <h1>Cardápio</h1>
       <p>Escolha seu lanche e retire no balcão quando estiver pronto.</p>
     </section>
+    <section class="order-highlights" id="order-highlights" aria-label="Destaques e promoções" hidden></section>
     <section class="catalog-controls" aria-label="Filtros do cardápio">
       <label class="search-control">
         <span aria-hidden="true">⌕</span>
@@ -27,7 +29,9 @@ export async function renderMenu() {
     <section class="catalog-summary"><a class="small-red-button" href="/carrinho">Ir para o carrinho</a></section>
   `);
 
-  const [items, categories] = await Promise.all([loadProducts(), loadCategories()]);
+  const productsPromise = loadProducts();
+  renderOrderHighlights(document.querySelector('#order-highlights'), productsPromise);
+  const [items, categories] = await Promise.all([productsPromise, loadCategories()]);
   const products = nameCategories(items, categories);
   const grid = document.querySelector('#catalog-grid');
   const controls = document.querySelector('.category-controls');

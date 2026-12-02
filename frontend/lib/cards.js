@@ -3,6 +3,13 @@
 import { money } from './format.js';
 import { escapeHtml } from './dom.js';
 
+export function productImageMarkup(product, className = 'catalog-product-image') {
+  const image = product.image
+    ? `<img src="${escapeHtml(product.image)}" alt="" decoding="async" loading="lazy" />`
+    : '<span class="no-product-image">Sem foto</span>';
+  return `<div class="${className} tone-${escapeHtml(product.tone || 'cream')}">${image}</div>`;
+}
+
 export function productCard(product, { compact = false, featured = false } = {}) {
   const disabled = product.available === false;
   const classes = [
@@ -19,7 +26,7 @@ export function productCard(product, { compact = false, featured = false } = {})
     ? '<span class="unavailable-label">Indisponível</span>'
     : `<button class="${featured ? 'add-button add-red' : 'small-red-button'}" data-add-product="${escapeHtml(product.id)}" type="button">Adicionar</button>`;
   const picture = product.image
-    ? `<div class="catalog-product-image tone-${escapeHtml(product.tone || 'cream')}"><img src="${escapeHtml(product.image)}" alt="" decoding="async" /></div>`
+    ? productImageMarkup(product)
     : '';
   return `<article class="${classes}${picture ? '' : ' catalog-product--text'}">${picture}${badge}<h3>${escapeHtml(product.name)}</h3><p>${escapeHtml(product.description || '')}</p><div class="product-footer"><strong>${money(product.price)}</strong>${action}</div></article>`;
 }

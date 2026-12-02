@@ -40,13 +40,13 @@ export function addToCart(product) {
   return true;
 }
 
-export function bindAddButtons(scope, products, { onChange } = {}) {
+export function bindAddButtons(scope, products, { onChange, addedLabel = 'Adicionado' } = {}) {
   scope.querySelectorAll('[data-add-product]').forEach((button) => {
     button.addEventListener('click', () => {
       const product = products.find((item) => item.id === button.dataset.addProduct);
       if (!addToCart(product)) return;
       const originalLabel = button.textContent;
-      button.textContent = 'Adicionado';
+      button.textContent = addedLabel;
       button.disabled = true;
       window.setTimeout(() => {
         button.textContent = originalLabel;

@@ -314,6 +314,9 @@ pub trait OrderRepository: Send + Sync {
 
     /// Lists the active orders visible to the cafeteria staff.
     async fn list_active_canteen_orders(&self) -> Result<Vec<Order>, RepositoryError>;
+
+    /// Lists fulfilled orders for aggregate sales statistics.
+    async fn list_delivered_orders(&self) -> Result<Vec<Order>, RepositoryError>;
 }
 
 /// Provides the current time.

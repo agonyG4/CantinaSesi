@@ -45,8 +45,28 @@ Dados de cardápio, pedidos e contas de aluno ficam em `.run/data` por padrão. 
 
 - O aluno escolhe os itens, envia o pedido e acompanha o status em **Meus pedidos**.
 - A equipe acompanha a fila atualizada automaticamente em `/cantina`. A administração pode usar o mesmo painel após o login dedicado.
-- Em **Gerenciar cardápio**, a equipe cadastra produtos e altera nome, preço, descrição, categoria e disponibilidade.
-- A equipe confirma o pedido, inicia o preparo, marca como pronto e registra a entrega quando o aluno mostra o código. O pagamento é feito no balcão.
+- Em **Gerenciar cardápio**, a equipe vê as imagens disponíveis e altera nome, preço, descrição, categoria e disponibilidade.
+- A equipe confirma o pedido, inicia o preparo, marca como pronto e registra a entrega quando o aluno mostra o código. Para pedidos via Pix, confira o recebimento na conta da cantina antes de confirmar o pedido.
+
+## Configurar Pix e promoções
+
+Defina `CANTINA_STOREFRONT_CONFIG` com o caminho absoluto para um arquivo JSON fora da pasta `frontend`. Exporte a variável antes de iniciar `./scripts/serve-lan.sh start`. Depois de alterar a configuração, reinicie o frontend.
+
+```json
+{
+  "pix": {
+    "code": "SUBSTITUA_PELO_PIX_COPIA_E_COLA_DA_CANTINA",
+    "qrFile": "pix-cantina.png"
+  },
+  "promotions": [
+    { "productId": "product_coxinha", "previousPrice": 800 }
+  ]
+}
+```
+
+Use um QR Pix estático **sem valor fixo**, emitido pelo banco da cantina. O arquivo PNG e o código Copia e Cola devem ser da mesma emissão. O caminho do PNG é relativo ao JSON. O aluno vê o total do pedido e informa esse valor no banco. O checkout registra a forma escolhida e a equipe confere o pagamento manualmente. Sem `pix`, o pagamento fica disponível no balcão. Sem `qrFile`, o Pix Copia e Cola continua disponível.
+
+Para cadastrar uma promoção, atualize primeiro o preço final no painel da cantina. Informe em `previousPrice` o preço anterior em centavos. A vitrine mostra a diferença quando o produto está disponível e o preço final é menor. A API usa o preço atual do cardápio ao criar o pedido. O ranking **Mais pedidos** conta unidades de pedidos entregues.
 
 ## Operar pela CLI
 

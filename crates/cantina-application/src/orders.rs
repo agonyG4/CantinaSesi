@@ -1,13 +1,14 @@
 //! Order use cases: `CreateOrder`, `GetOrder`, `ListStudentOrders`,
 //! `ListCanteenOrders`, `ChangeOrderStatus`.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use tokio::sync::Mutex;
 
 use cantina_core::auth::Principal;
 use cantina_core::catalog::ProductId;
-use cantina_core::orders::{Order, OrderId, OrderItem, OrderStatus, PickupCode};
+use cantina_core::orders::{Order, OrderId, OrderItem, OrderStatus, PaymentMethod, PickupCode};
 use cantina_core::users::{UserId, UserRole};
 
 use crate::auth::AuthorizationService;
@@ -30,6 +31,7 @@ pub struct OrderItemInput {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreateOrderCommand {
     pub items: Vec<OrderItemInput>,
+    pub payment_method: PaymentMethod,
 }
 
 /// Application representation of an [`OrderItem`].
@@ -64,6 +66,7 @@ pub struct OrderDto {
     pub total: u64,
     pub pickup_code: PickupCode,
     pub items: Vec<OrderItemDto>,
+    pub payment_method: PaymentMethod,
 }
 
 impl From<&Order> for OrderDto {
@@ -76,6 +79,7 @@ impl From<&Order> for OrderDto {
             total: order.total(),
             pickup_code: order.pickup_code().clone(),
             items: order.items().iter().map(OrderItemDto::from).collect(),
+            payment_method: order.payment_method(),
         }
     }
 }
@@ -172,9 +176,38 @@ impl OrderService {
             items,
             self.pickup_codes.generate(),
             self.clock.now(),
-        )?;
+        )?
+        .with_payment_method(command.payment_method);
         self.orders.save_order(&order).await?;
         Ok(order.into())
+    }
+
+    /// Ranks available products by units sold in completed orders.
+    pub async fn popular_products(&self) -> Result<Vec<ProductId>, ApplicationError> {
+        let mut quantities = HashMap::<ProductId, u64>::new();
+        for order in self.orders.list_delivered_orders().await? {
+            for item in order.items() {
+                *quantities.entry(item.product_id.clone()).or_default() += u64::from(item.quantity);
+            }
+        }
+
+        let mut ranked: Vec<_> = self
+            .products
+            .list_products()
+            .await?
+            .into_iter()
+            .filter(|product| product.is_available())
+            .filter_map(|product| {
+                let id = product.id();
+                quantities.get(id).map(|quantity| (id.clone(), *quantity))
+            })
+            .collect();
+        ranked.sort_unstable_by(|(left_id, left), (right_id, right)| {
+            right
+                .cmp(left)
+                .then_with(|| left_id.as_str().cmp(right_id.as_str()))
+        });
+        Ok(ranked.into_iter().take(8).map(|(id, _)| id).collect())
     }
 
     /// `GetOrder` use case.

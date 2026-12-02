@@ -2,6 +2,7 @@
 
 import { isLocalSession } from '../api.js';
 import { pageShell } from '../lib/app-shell.js';
+import { productImageMarkup } from '../lib/cards.js';
 import { createCatalogProduct, loadCategories, loadProducts, nameCategories, updateCatalogProduct } from '../lib/catalog.js';
 import { escapeHtml } from '../lib/dom.js';
 import { money, parsePriceInput } from '../lib/format.js';
@@ -100,9 +101,12 @@ export async function renderCanteenMenu() {
     function addProduct(saved) {
       const card = document.createElement('details');
       card.className = 'canteen-menu-card canteen-edit-item';
-      card.innerHTML = `<summary><span><strong></strong><small></small></span><span class="catalog-availability"></span></summary>
+      card.innerHTML = `<summary><div class="canteen-thumbnail"></div><span><strong></strong><small></small></span><span class="catalog-availability"></span></summary>
+        <div class="canteen-editor-picture"></div>
         ${productForm(saved, categories)}`;
       const updateSummary = (product) => {
+        card.querySelector('.canteen-thumbnail').innerHTML = productImageMarkup(product, 'canteen-thumb-frame');
+        card.querySelector('.canteen-editor-picture').innerHTML = productImageMarkup(product, 'canteen-photo-frame');
         card.querySelector('strong').textContent = product.name;
         card.querySelector('small').textContent = `${product.category} · ${money(product.price)}`;
         const availability = card.querySelector('.catalog-availability');

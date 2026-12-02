@@ -161,7 +161,10 @@ fn canteen_principal() -> Principal {
 }
 
 fn order_command(items: Vec<OrderItemInput>) -> CreateOrderCommand {
-    CreateOrderCommand { items }
+    CreateOrderCommand {
+        items,
+        payment_method: Default::default(),
+    }
 }
 
 #[tokio::test]

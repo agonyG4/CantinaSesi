@@ -12,7 +12,9 @@ use super::categories::{
     CategoryListResponse, CategoryResponse, CreateCategoryRequest, UpdateCategoryRequest,
 };
 use super::health::HealthResponse;
-use super::orders::{CreateOrderRequest, OrderItemResponse, OrderListResponse, OrderResponse};
+use super::orders::{
+    CreateOrderRequest, OrderItemResponse, OrderListResponse, OrderResponse, PopularProductsResponse,
+};
 use super::products::{
     CreateProductRequest, ListProductsParams, ProductListResponse, ProductResponse,
     SetProductAvailabilityRequest, UpdateProductRequest,
@@ -47,6 +49,7 @@ use crate::error::{ErrorBody, ErrorResponse};
         super::orders::create_order,
         super::orders::list_orders,
         super::orders::get_order,
+        super::orders::popular_products,
         super::canteen::list_orders,
         super::canteen::update_status,
     ),
@@ -70,6 +73,7 @@ use crate::error::{ErrorBody, ErrorResponse};
         OrderItemResponse,
         OrderResponse,
         OrderListResponse,
+        PopularProductsResponse,
         CanteenOrderListResponse,
         UpdateOrderStatusRequest,
         ErrorResponse,

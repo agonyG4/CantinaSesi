@@ -10,6 +10,23 @@ const publicRoot = path.join(frontendRoot, 'public');
 const port = Number(process.env.PORT || 4173);
 const backendUrl = new URL(process.env.CANTINA_API_URL || 'http://127.0.0.1:8080');
 
+const storefrontConfigPath = process.env.CANTINA_STOREFRONT_CONFIG;
+const storefront = storefrontConfigPath
+  ? JSON.parse(await readFile(storefrontConfigPath, 'utf8'))
+  : {};
+const pixCode = typeof storefront.pix?.code === 'string' ? storefront.pix.code.trim() : '';
+const pixQr = pixCode && storefront.pix?.qrFile
+  ? await readFile(path.resolve(path.dirname(storefrontConfigPath), storefront.pix.qrFile))
+  : null;
+if (pixQr && pixQr.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
+  throw new Error('O QR Code configurado para Pix precisa ser um PNG.');
+}
+
+const storefrontJson = JSON.stringify({
+  pix: pixCode ? { code: pixCode, qr: Boolean(pixQr) } : null,
+  promotions: Array.isArray(storefront.promotions) ? storefront.promotions : [],
+});
+
 const contentTypes = {
   '.css': 'text/css; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
@@ -143,6 +160,25 @@ const server = http.createServer(async (request, response) => {
   if (!['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].includes(request.method)) {
     response.writeHead(405, { Allow: 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS' });
     response.end('Method Not Allowed');
+    return;
+  }
+
+  const pathname = new URL(request.url || '/', 'http://localhost').pathname;
+  if (pathname === '/storefront.json' || pathname === '/pix-qr.png') {
+    if (!['GET', 'HEAD'].includes(request.method)) {
+      response.writeHead(405, { Allow: 'GET, HEAD' }).end();
+      return;
+    }
+    const isConfig = pathname === '/storefront.json';
+    const body = isConfig ? storefrontJson : pixQr;
+    if (!body) {
+      response.writeHead(404).end();
+      return;
+    }
+    response.writeHead(200, {
+      'Content-Type': isConfig ? contentTypes['.json'] : contentTypes['.png'],
+      'Cache-Control': 'no-store',
+    }).end(request.method === 'HEAD' ? undefined : body);
     return;
   }
 
