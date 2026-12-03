@@ -28,9 +28,9 @@ pub struct CanteenOrderListResponse {
 /// Body for `PATCH /api/v1/canteen/orders/{id}/status`.
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct UpdateOrderStatusRequest {
-    /// Target status: `confirmed`, `preparing`, `ready`, `delivered` or `cancelled`.
+    /// Target status: `delivered` or `cancelled`.
     pub status: String,
-    /// Staff verified receipt of payment before confirming or delivering.
+    /// Staff verified receipt of payment at delivery.
     #[serde(default)]
     pub payment_verified: bool,
 }

@@ -20,6 +20,7 @@ test('name never matches a non-ready order, email or matrícula and cannot deliv
   assert.equal(canDeliverPickup(order, 'ready', query, true), false);
   assert.equal(canDeliverPickup(order, 'active', query, false), false);
   assert.equal(canDeliverPickup(order, 'ready', query, false), true);
+  assert.equal(canDeliverPickup(order, 'ready', query, true), false);
 });
 
 test('code lookup still matches all statuses and only delivers ready orders', () => {
@@ -28,4 +29,5 @@ test('code lookup still matches all statuses and only delivers ready orders', ()
   assert.equal(matchesPickup({ ...order, status: 'delivered' }, query), true);
   assert.equal(canDeliverPickup({ ...order, status: 'delivered' }, 'ready', query, false), false);
   assert.equal(canDeliverPickup(order, 'ready', query, false), true);
+  assert.equal(canDeliverPickup(order, 'ready', query, true), false);
 });

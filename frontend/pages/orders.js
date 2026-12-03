@@ -9,9 +9,7 @@ import { itemCountLabel, money } from '../lib/format.js';
 import {
   orderIdLabel,
   orderItemsLabel,
-  orderStatusIndex,
   orderStatusLabel,
-  orderStatuses,
   readLocalOrders,
 } from '../lib/orders.js';
 import { readJson, PROFILE_KEY } from '../lib/storage.js';
@@ -26,7 +24,8 @@ const highlights = '<section class="order-highlights" id="order-highlights" aria
 function loadProfile() {
   const user = getSessionUser();
   const profileKey = `${PROFILE_KEY}:${user?.id || user?.email || 'default'}`;
-  return { name: 'Estudante', ...user, ...readJson(profileKey, {}), profileKey };
+  const savedName = readJson(profileKey, {})?.name;
+  return { name: typeof savedName === 'string' && savedName.trim() ? savedName.trim() : user?.name || 'Estudante', profileKey };
 }
 
 function isFinishedOrder(status) {
@@ -38,18 +37,12 @@ function emptyOrderMarkup() {
 }
 
 function trackingMarkup(order) {
-  const currentIndex = orderStatusIndex(order.status);
-  const labels = [
-    order.status === 'pending' ? orderStatuses[0][1] : orderStatuses[1][1],
-    orderStatuses[2][1],
-    orderStatuses[3][1],
-    orderStatuses[4][1],
-  ];
-  const tracker = order.status === 'cancelled'
-    ? ''
-    : `<ol class="status-tracker">${labels.map((label, index) => `<li class="${currentIndex > index ? 'done' : currentIndex === index ? 'current' : ''}"><span class="status-dot"></span>${label}</li>`).join('')}</ol>`;
+  const ready = !isFinishedOrder(order.status);
+  const guidance = ready
+    ? '<p>Mostre este código no balcão para retirar seu pedido.</p>'
+    : order.status === 'cancelled' ? '<p class="order-cancelled-note">Este pedido foi cancelado.</p>' : '';
   const statusClass = order.status === 'cancelled' ? ' is-cancelled' : '';
-  return `<article class="current-order-card${statusClass}"><span class="order-status-pill">${orderStatusLabel(order.status)}</span><h3>${escapeHtml(orderIdLabel(order))}</h3><p>${itemCountLabel(order.items?.reduce((total, item) => total + (item.quantity || 0), 0))} • ${money(order.total || 0)}</p>${tracker}${order.pickup_code ? `<div class="pickup-code"><span>Código de retirada</span><strong>${escapeHtml(order.pickup_code)}</strong></div>` : ''}${order.status === 'cancelled' ? '<p class="order-cancelled-note">Este pedido foi cancelado.</p>' : ''}</article>`;
+  return `<article class="current-order-card${statusClass}"><span class="order-status-pill">${orderStatusLabel(order.status)}</span><h3>${escapeHtml(orderIdLabel(order))}</h3><p>${itemCountLabel(order.items?.reduce((total, item) => total + (item.quantity || 0), 0))} • ${money(order.total || 0)}</p>${guidance}${ready && order.pickup_code ? `<div class="pickup-code"><span>Código de retirada</span><strong>${escapeHtml(order.pickup_code)}</strong></div>` : ''}</article>`;
 }
 
 async function loadOrderHistory() {
@@ -218,7 +211,7 @@ export function renderOrders() {
         history.innerHTML = orderHistoryMarkup(orders);
         payment.replaceChildren();
         if (order && order.payment_method && order.payment_method !== 'canteen') {
-          if (order.status === 'pending') {
+          if (!isFinishedOrder(order.status) && !order.payment_verified) {
             payment.innerHTML = paymentInstructions(order, (await storefront).pix);
             bindPixCopy(payment);
           } else {

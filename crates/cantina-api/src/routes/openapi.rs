@@ -6,6 +6,7 @@
 use axum::Json;
 use utoipa::OpenApi;
 
+use super::admin_students::{EnrollmentList, EnrollmentRow, EnrollmentUpdate};
 use super::auth::{
     AuthenticationResponse, GuardianChildResponse, GuardianInviteResponse, LoginRequest,
     RegisterGuardianRequest, RegisterRequest, UserResponse,
@@ -38,6 +39,8 @@ use crate::error::{ErrorBody, ErrorResponse};
         super::health::versioned_health,
         super::auth::login,
         super::auth::register,
+        super::admin_students::list,
+        super::admin_students::update,
         super::auth::register_guardian,
         super::auth::guardian_invite,
         super::auth::guardian_child,
@@ -64,6 +67,9 @@ use crate::error::{ErrorBody, ErrorResponse};
         HealthResponse,
         LoginRequest,
         RegisterRequest,
+        EnrollmentList,
+        EnrollmentRow,
+        EnrollmentUpdate,
         RegisterGuardianRequest,
         GuardianInviteResponse,
         GuardianChildResponse,

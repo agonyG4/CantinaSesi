@@ -27,6 +27,5 @@ export function matchesPickup(order, search) {
 }
 
 export function canDeliverPickup(order, stage, search, offline) {
-  return stage === 'ready' && order.status === 'ready'
-    && !(search?.mode === 'name' && offline) && matchesPickup(order, search);
+  return !offline && stage === 'ready' && order.status === 'ready' && matchesPickup(order, search);
 }

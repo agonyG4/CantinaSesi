@@ -180,7 +180,7 @@ impl OrderService {
     /// `CreateOrder` use case.
     ///
     /// A student or a linked guardian may order. Validates the command, resolves products
-    /// against the catalog and persists a new order in `Pending` status.
+    /// against the catalog and persists a new order ready for pickup.
     pub async fn create_order(
         &self,
         principal: &Principal,
@@ -333,7 +333,7 @@ impl OrderService {
     ) -> Result<Vec<OrderDto>, ApplicationError> {
         AuthorizationService::require_any_role(principal, &[UserRole::Canteen, UserRole::Admin])?;
         let mut orders = self.orders.list_active_canteen_orders().await?;
-        // The board is a queue: the oldest order is prepared first.
+        // The board is a queue: the oldest order appears first.
         orders.sort_by(|left, right| {
             left.created_at()
                 .cmp(&right.created_at())
@@ -390,7 +390,7 @@ impl OrderService {
                     id: id.to_string(),
                 })?;
         order.change_status_at(target, self.clock.now())?;
-        if payment_verified && matches!(target, OrderStatus::Confirmed | OrderStatus::Delivered) {
+        if payment_verified && target == OrderStatus::Delivered {
             order.verify_payment();
         }
         self.orders.save_order(&order).await?;

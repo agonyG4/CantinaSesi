@@ -23,6 +23,28 @@ pub struct LinkedStudent {
     pub student_id: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct StudentEnrollment {
+    pub id: UserId,
+    pub name: String,
+    pub student_id: String,
+    pub class_name: Option<String>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum EnrollmentError {
+    #[error("administrator access required")]
+    Forbidden,
+    #[error("invalid enrollment details")]
+    Invalid,
+    #[error("student enrollment not found")]
+    NotFound,
+    #[error("student number already in use")]
+    Duplicate,
+    #[error(transparent)]
+    Storage(#[from] RepositoryError),
+}
+
 /// Stores a student or guardian and their credentials in one operation.
 #[async_trait]
 pub trait StudentRegistrationRepository: Send + Sync {
@@ -52,6 +74,15 @@ pub trait StudentRegistrationRepository: Send + Sync {
         &self,
         guardian: &UserId,
     ) -> Result<Option<LinkedStudent>, RepositoryError>;
+
+    async fn list_enrollments(&self) -> Result<Vec<StudentEnrollment>, RepositoryError>;
+
+    async fn update_enrollment(
+        &self,
+        id: &UserId,
+        student_id: String,
+        class_name: Option<String>,
+    ) -> Result<StudentEnrollment, EnrollmentError>;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -94,6 +125,41 @@ pub struct RegisterGuardian {
 }
 
 impl RegistrationService {
+    pub async fn list_enrollments(
+        &self,
+        principal: &Principal,
+    ) -> Result<Vec<StudentEnrollment>, EnrollmentError> {
+        if principal.role() != UserRole::Admin {
+            return Err(EnrollmentError::Forbidden);
+        }
+        let mut rows = self.accounts.list_enrollments().await?;
+        rows.sort_by_cached_key(|row| (row.name.to_lowercase(), row.student_id.clone()));
+        Ok(rows)
+    }
+
+    pub async fn update_enrollment(
+        &self,
+        principal: &Principal,
+        id: &UserId,
+        student_id: &str,
+        class_name: Option<&str>,
+    ) -> Result<StudentEnrollment, EnrollmentError> {
+        if principal.role() != UserRole::Admin {
+            return Err(EnrollmentError::Forbidden);
+        }
+        let student_id = student_id.trim().to_ascii_uppercase();
+        let class_name = class_name.map(str::trim).filter(|value| !value.is_empty());
+        if !valid_student_id(&student_id)
+            || class_name
+                .is_some_and(|name| name.chars().count() > 80 || name.chars().any(char::is_control))
+        {
+            return Err(EnrollmentError::Invalid);
+        }
+        self.accounts
+            .update_enrollment(id, student_id, class_name.map(str::to_owned))
+            .await
+    }
+
     pub async fn issue_guardian_invite(
         &self,
         principal: &Principal,
@@ -221,14 +287,18 @@ fn validate_account(
         || name.chars().any(char::is_control)
         || !valid_email
         || email.len() > 254
-        || student_id.is_empty()
-        || student_id.len() > 48
-        || !student_id
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        || !valid_student_id(student_id)
         || !(8..=128).contains(&password.expose_secret().chars().count())
     {
         return Err(RegistrationError::InvalidDetails);
     }
     Ok(())
+}
+
+fn valid_student_id(student_id: &str) -> bool {
+    !student_id.is_empty()
+        && student_id.len() <= 48
+        && student_id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-')
 }

@@ -1733,7 +1733,7 @@ async fn student_order_appears_on_the_canteen_board() {
     let canteen = canteen_token(&router).await;
 
     let created = create_student_order(&router, &student).await;
-    assert_eq!(created["status"], "pending");
+    assert_eq!(created["status"], "ready");
     assert_eq!(created["total"], 500);
     assert_eq!(created["payment_method"], "canteen");
     assert_eq!(created["items"][0]["product_name"], "Brigadeiro");
@@ -1744,7 +1744,7 @@ async fn student_order_appears_on_the_canteen_board() {
     let items = json["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["id"], created["id"]);
-    assert_eq!(items[0]["status"], "pending");
+    assert_eq!(items[0]["status"], "ready");
     assert_eq!(items[0]["student_id"], "user_student_1");
     assert_eq!(
         items[0]["student_name"], "Ana Souza",
@@ -1753,7 +1753,7 @@ async fn student_order_appears_on_the_canteen_board() {
 }
 
 #[tokio::test]
-async fn canteen_advances_status_and_student_sees_the_update() {
+async fn canteen_delivers_immediately_and_student_sees_the_update() {
     let router = router().await;
     let student = student_token(&router).await;
     let canteen = canteen_token(&router).await;
@@ -1763,23 +1763,19 @@ async fn canteen_advances_status_and_student_sees_the_update() {
         created["id"].as_str().unwrap()
     );
 
-    for expected in ["confirmed", "preparing", "ready"] {
-        let (status, _, json) = authed_request(
-            &router,
-            "PATCH",
-            &uri,
-            &canteen,
-            Some(serde_json::json!({ "status": expected })),
-        )
-        .await;
-        assert_eq!(
-            status,
-            StatusCode::OK,
-            "transition to {expected} must succeed"
-        );
-        assert_eq!(json["status"], expected);
-        assert_eq!(json["student_name"], "Ana Souza");
-    }
+    assert_eq!(created["status"], "ready");
+    assert!(!created["pickup_code"].as_str().unwrap().is_empty());
+    let (status, _, json) = authed_request(
+        &router,
+        "PATCH",
+        &uri,
+        &canteen,
+        Some(serde_json::json!({ "status": "delivered" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["status"], "delivered");
+    assert_eq!(json["student_name"], "Ana Souza");
 
     let (status, _, json) = authenticated_get(
         &router,
@@ -1789,7 +1785,7 @@ async fn canteen_advances_status_and_student_sees_the_update() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
-        json["status"], "ready",
+        json["status"], "delivered",
         "the student tracking sees the change"
     );
 }
@@ -1821,26 +1817,17 @@ async fn delivered_order_leaves_the_canteen_board() {
         created["id"].as_str().unwrap()
     );
 
-    for target in ["confirmed", "preparing", "ready", "delivered"] {
-        let (status, _, updated) = authed_request(
-            &router,
-            "PATCH",
-            &uri,
-            &canteen,
-            Some(serde_json::json!({
-                "status": target,
-                "payment_verified": target == "confirmed",
-            })),
-        )
-        .await;
-        assert_eq!(
-            status,
-            StatusCode::OK,
-            "transition to {target} must succeed"
-        );
-        assert_eq!(updated["payment_method"], "pix_qr");
-        assert_eq!(updated["payment_verified"], true);
-    }
+    let (status, _, updated) = authed_request(
+        &router,
+        "PATCH",
+        &uri,
+        &canteen,
+        Some(serde_json::json!({ "status": "delivered", "payment_verified": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["payment_method"], "pix_qr");
+    assert_eq!(updated["payment_verified"], true);
 
     let (status, _, json) = authenticated_get(&router, "/api/v1/canteen/orders", &canteen).await;
     assert_eq!(status, StatusCode::OK);
@@ -1892,7 +1879,7 @@ async fn canteen_rejects_an_invalid_status_transition() {
         "PATCH",
         &uri,
         &canteen,
-        Some(serde_json::json!({ "status": "delivered" })),
+        Some(serde_json::json!({ "status": "ready" })),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -2224,4 +2211,75 @@ async fn guardian_invite_is_private_bound_to_enrollment_and_single_use() {
     assert!(board["items"].as_array().unwrap().iter().any(|entry| {
         entry["id"] == guardian_order["id"] && entry["student_name"] == "Aluno de Teste"
     }));
+}
+
+#[tokio::test]
+async fn only_admin_lists_and_edits_student_enrollment_and_class() {
+    let app = router().await;
+    let email = "enrollment-test@example.test";
+    let registered = post(
+        &app,
+        "/api/v1/auth/register",
+        serde_json::json!({
+            "name": "Aluno de Teste", "email": email,
+            "student_id": "OLD-TEST", "password": "EnrollmentTest!2026",
+        }),
+    )
+    .await;
+    assert_eq!(registered.0, StatusCode::CREATED);
+    let id = registered.2["id"].as_str().unwrap();
+    let student = token_for(&app, email, "EnrollmentTest!2026").await;
+    let staff = canteen_token(&app).await;
+    let admin = admin_token(&app).await;
+    let path = format!("/api/v1/admin/students/{id}");
+    let values = serde_json::json!({"student_id":"new-test", "class_name":"  3º DS  "});
+
+    for forbidden in [&student, &staff] {
+        assert_eq!(
+            authenticated_get(&app, "/api/v1/admin/students", forbidden)
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            authed_request(&app, "PATCH", &path, forbidden, Some(values.clone()))
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    let updated = authed_request(&app, "PATCH", &path, &admin, Some(values)).await;
+    assert_eq!(updated.0, StatusCode::OK);
+    assert_eq!(updated.1["cache-control"], "no-store");
+    assert_eq!(
+        updated.2,
+        serde_json::json!({
+            "id": id, "name":"Aluno de Teste", "student_id":"NEW-TEST", "class_name":"3º DS"
+        })
+    );
+    let listed = authenticated_get(&app, "/api/v1/admin/students", &admin).await;
+    assert_eq!(listed.0, StatusCode::OK);
+    assert_eq!(listed.2["items"], serde_json::json!([updated.2]));
+    assert_eq!(
+        authed_request(
+            &app,
+            "PATCH",
+            &path,
+            &admin,
+            Some(serde_json::json!({"student_id":"invalid value", "class_name":null}))
+        )
+        .await
+        .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let cleared = authed_request(
+        &app,
+        "PATCH",
+        &path,
+        &admin,
+        Some(serde_json::json!({"student_id":"NEW-TEST", "class_name":null})),
+    )
+    .await;
+    assert_eq!(cleared.0, StatusCode::OK);
+    assert!(cleared.2["class_name"].is_null());
 }

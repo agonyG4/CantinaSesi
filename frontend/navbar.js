@@ -5,13 +5,12 @@ const navigationLinks = [
 ];
 
 const canteenNavigationLinks = [
-  ['Pedidos', '/cantina', 'canteen'],
-  ['Retirada', '/cantina?view=pickup', 'canteen-pickup'],
+  ['Retirada', '/cantina', 'canteen-pickup'],
   ['Gerenciar cardápio', '/cantina?view=menu', 'canteen-menu'],
   ['Ver loja', '/cardapio', 'menu'],
 ];
 
-import { getSessionUser, isCanteenUser } from './api.js';
+import { getSessionUser, isCanteenUser, isLocalSession } from './api.js';
 import { readCart } from './lib/cart-storage.js';
 
 function getCartCount() {
@@ -27,20 +26,22 @@ function navLink([label, href, key], activePage) {
   return `<a class="app-nav-link${isActive ? ' is-active' : ''}" href="${href}"${isActive ? ' aria-current="page"' : ''}>${label}</a>`;
 }
 
-function hasStaffSession() {
+function getNavbarAccount() {
   try {
-    return isCanteenUser(getSessionUser());
+    const user = getSessionUser();
+    return { staff: isCanteenUser(user), admin: user?.role === 'admin' && !isLocalSession() };
   } catch {
-    return false;
+    return { staff: false, admin: false };
   }
 }
 
 export function createNavbar(activePage = '', { showAuth = false, role = 'student', showLogout = false } = {}) {
   // Quem é da cantina continua com acesso à loja; quem está na loja
   // (cardápio, carrinho, pedidos) ganha um atalho de volta para o painel.
-  const staff = hasStaffSession();
+  const { staff, admin } = getNavbarAccount();
   const links = [
     ...(role === 'canteen' ? canteenNavigationLinks : navigationLinks),
+    ...(role === 'canteen' && admin ? [['Alunos', '/cantina?view=students', 'canteen-students']] : []),
     ...(role !== 'canteen' && staff ? [['Painel da cantina', '/cantina', 'canteen']] : []),
   ]
     .map((link) => navLink(link, activePage))

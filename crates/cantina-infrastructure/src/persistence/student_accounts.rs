@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use cantina_application::ports::{RepositoryError, StoredPasswordHash};
 use cantina_application::registration::{
-    LinkedStudent, RegistrationError, StudentRegistrationRepository,
+    EnrollmentError, LinkedStudent, RegistrationError, StudentEnrollment,
+    StudentRegistrationRepository,
 };
 use cantina_core::users::{User, UserId, UserRole, UserStatus};
 use secrecy::SecretString;
@@ -20,6 +21,8 @@ struct Account {
     student_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     child_id: Option<UserId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    class_name: Option<String>,
     #[serde(serialize_with = "serialize_hash")]
     password_hash: SecretString,
 }
@@ -103,6 +106,7 @@ impl StudentRegistrationRepository for StudentAccounts {
             user,
             student_id,
             child_id: None,
+            class_name: None,
             password_hash: SecretString::from(password_hash.as_phc()),
         };
         self.accounts.put(&mut accounts, key, account)?;
@@ -174,6 +178,7 @@ impl StudentRegistrationRepository for StudentAccounts {
                 user,
                 student_id,
                 child_id: Some(child_id),
+                class_name: None,
                 password_hash: SecretString::from(password_hash.as_phc()),
             },
         )?;
@@ -205,6 +210,57 @@ impl StudentRegistrationRepository for StudentAccounts {
                     student_id: child.student_id.clone(),
                 })
             }))
+    }
+
+    async fn list_enrollments(&self) -> Result<Vec<StudentEnrollment>, RepositoryError> {
+        Ok(self
+            .accounts
+            .lock()?
+            .values()
+            .filter(|account| account.user.role() == UserRole::Student)
+            .map(enrollment)
+            .collect())
+    }
+
+    async fn update_enrollment(
+        &self,
+        id: &UserId,
+        student_id: String,
+        class_name: Option<String>,
+    ) -> Result<StudentEnrollment, EnrollmentError> {
+        let mut invites = super::lock_store(&self.invites)?;
+        let mut accounts = self.accounts.lock()?;
+        let mut account = accounts
+            .get(id.as_str())
+            .filter(|account| account.user.role() == UserRole::Student)
+            .cloned()
+            .ok_or(EnrollmentError::NotFound)?;
+        if accounts.values().any(|candidate| {
+            candidate.user.role() == UserRole::Student
+                && candidate.user.id() != id
+                && candidate.student_id == student_id
+        }) {
+            return Err(EnrollmentError::Duplicate);
+        }
+        let student_id_changed = account.student_id != student_id;
+        account.student_id = student_id;
+        account.class_name = class_name;
+        let row = enrollment(&account);
+        self.accounts.put(&mut accounts, id.to_string(), account)?;
+        if student_id_changed {
+            // An old invitation should not survive a change to the enrollment it authorized.
+            invites.retain(|_, invite| &invite.child_id != id);
+        }
+        Ok(row)
+    }
+}
+
+fn enrollment(account: &Account) -> StudentEnrollment {
+    StudentEnrollment {
+        id: account.user.id().clone(),
+        name: account.user.name().to_owned(),
+        student_id: account.student_id.clone(),
+        class_name: account.class_name.clone(),
     }
 }
 

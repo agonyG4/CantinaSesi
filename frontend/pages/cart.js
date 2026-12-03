@@ -7,6 +7,7 @@ import { clearCart, saveCart, bindAddButtons } from '../lib/cart.js';
 import { readCart } from '../lib/cart-storage.js';
 import { loadProducts } from '../lib/catalog.js';
 import { money } from '../lib/format.js';
+import { escapeHtml } from '../lib/dom.js';
 import { loadGuardianChild } from '../lib/family-account.js';
 import { createLocalOrder, saveCurrentOrder } from '../lib/orders.js';
 import { bindPixCopy, checkoutPaymentOptions, isSimulatedPayment, paymentInstructions, paymentOptions } from '../lib/payment.js';
@@ -18,9 +19,24 @@ export async function renderCart() {
   const sessionToken = getAccessToken();
   pageShell('cart', `
     <section class="page-heading"><h1>Seu carrinho</h1><p>Revise os itens antes de enviar o pedido.</p></section>
-    <section class="cart-layout">
-      <div class="cart-items" id="cart-items"></div>
-      <aside class="order-summary">
+    <section class="cart-layout" id="cart-layout">
+      <div class="cart-main">
+        <div class="cart-items" id="cart-items"></div>
+        <section class="checkout-receipt" id="checkout-receipt" aria-labelledby="checkout-receipt-title" hidden>
+          <header class="checkout-receipt-heading">
+            <h2 id="checkout-receipt-title" tabindex="-1"></h2>
+            <p id="checkout-receipt-status"></p>
+          </header>
+          <div class="checkout-receipt-details">
+            <div class="checkout-receipt-pickup">
+              <div id="checkout-pickup-result"></div>
+              <a class="refresh-order" href="/meus-pedidos">Acompanhar pedido</a>
+            </div>
+            <div id="checkout-payment-result" hidden></div>
+          </div>
+        </section>
+      </div>
+      <aside class="order-summary" id="checkout-summary">
         <h2>Resumo do pedido</h2>
         <div class="summary-total"><span>Total</span><strong id="cart-total">R$ 0,00</strong></div>
         ${guardian ? `<section class="family-panel family-checkout" aria-label="Aluno do pedido">
@@ -40,26 +56,29 @@ export async function renderCart() {
         <button class="primary-action" id="confirm-order" type="button" disabled>Enviar pedido</button>
         <p class="form-feedback" id="cart-feedback" role="status"></p>
         <button class="small-red-button" id="checkout-student-login" type="button" hidden>Entrar como aluno ou responsável</button>
-        <div id="checkout-payment-result"></div>
-        <a class="refresh-order" id="track-submitted-order" href="/meus-pedidos" hidden>Acompanhar pedido</a>
       </aside>
     </section>
     <section class="suggestions"><h2>Sugestões para adicionar</h2><div class="suggestion-row" id="suggestion-row"></div></section>
   `);
 
+  const layout = document.querySelector('#cart-layout');
+  const summary = document.querySelector('#checkout-summary');
+  const receipt = document.querySelector('#checkout-receipt');
+  const receiptTitle = document.querySelector('#checkout-receipt-title');
+  const receiptStatus = document.querySelector('#checkout-receipt-status');
   const itemsNode = document.querySelector('#cart-items');
   const suggestionRow = document.querySelector('#suggestion-row');
   const paymentFields = document.querySelector('#checkout-methods');
   const confirmButton = document.querySelector('#confirm-order');
   const feedback = document.querySelector('#cart-feedback');
   const result = document.querySelector('#checkout-payment-result');
+  const pickupResult = document.querySelector('#checkout-pickup-result');
   const studentLogin = document.querySelector('#checkout-student-login');
   studentLogin.addEventListener('click', () => openLoginModal({ customer: true }));
   const guardianStatus = document.querySelector('#checkout-for-student');
   const retryGuardian = document.querySelector('#checkout-retry-link');
   let linkedChild;
   let checkingChild = false;
-  const trackLink = document.querySelector('#track-submitted-order');
   const pixStatus = document.querySelector('#checkout-pix-status');
   const [products, storefront] = await Promise.all([loadProducts(), loadStorefront()]);
   if (!itemsNode.isConnected) return;
@@ -70,6 +89,33 @@ export async function renderCart() {
     return product ? { ...item, unitPrice: product.price, image: product.image } : item;
   });
   let submitting = false;
+
+  function renderReceipt(order, requestedPayment) {
+    const isDemoOrder = isLocalSession();
+    const ready = order.status === 'ready';
+    receiptTitle.textContent = isDemoOrder
+      ? 'Pedido de demonstração salvo'
+      : ready ? 'Pedido pronto para retirada' : 'Pedido enviado';
+    const studentName = order.student_name || linkedChild?.name;
+    const student = guardian && studentName ? `Pedido para ${studentName}. ` : '';
+    receiptStatus.textContent = isDemoOrder ? 'O pedido de teste fica salvo neste navegador.'
+      : student + (ready ? 'Mostre o código no balcão da cantina.' : 'Use o acompanhamento para ver o status da retirada.');
+    if (requestedPayment !== 'canteen' && order.payment_method !== requestedPayment) {
+      receiptStatus.textContent += isSimulatedPayment(requestedPayment)
+        ? ' A simulação Pix não foi registrada.'
+        : ' O Pix não foi registrado neste pedido. Pague na cantina.';
+    }
+    pickupResult.innerHTML = order.pickup_code
+      ? `<div class="pickup-code"><span>Código de retirada</span><strong translate="no">${escapeHtml(order.pickup_code)}</strong></div>`
+      : '';
+    const payment = paymentInstructions(order, pix)
+      || (order.payment_method === 'canteen' && !isDemoOrder && requestedPayment === 'canteen'
+        ? '<p class="checkout-receipt-payment-note">Pague no balcão ao retirar o pedido.</p>' : '');
+    result.innerHTML = payment;
+    result.hidden = !payment;
+    bindPixCopy(result);
+    receipt.hidden = false;
+  }
 
   function syncPaymentOptions() {
     const options = checkoutPaymentOptions(pix, isLocalSession());
@@ -97,7 +143,12 @@ export async function renderCart() {
   };
   const render = () => {
     const cart = pricedCart();
-    itemsNode.innerHTML = cart.length ? cart.map(cartItem).join('') : '<div class="empty-cart"><h2>Seu carrinho está vazio</h2><p>Escolha um lanche no cardápio para começar.</p><a class="small-red-button" href="/cardapio">Ver cardápio</a></div>';
+    const receiptOnly = !cart.length && !receipt.hidden;
+    itemsNode.hidden = receiptOnly;
+    summary.hidden = receiptOnly;
+    layout.classList.toggle('cart-layout--submitted', receiptOnly);
+    itemsNode.innerHTML = cart.length ? cart.map(cartItem).join('') : receiptOnly ? ''
+      : '<div class="empty-cart"><h2>Seu carrinho está vazio</h2><p>Escolha um lanche no cardápio para começar.</p><a class="small-red-button" href="/cardapio">Ver cardápio</a></div>';
     const subtotal = cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
     document.querySelector('#cart-total').textContent = money(subtotal);
     itemsNode.querySelectorAll('[data-increase]').forEach((button) => button.addEventListener('click', () => changeQuantity(button.dataset.increase, 1)));
@@ -174,8 +225,6 @@ export async function renderCart() {
     paymentFields.disabled = true;
     itemsNode.inert = true;
     suggestionRow.inert = true;
-    result.replaceChildren();
-    trackLink.hidden = true;
     feedback.dataset.state = '';
     feedback.textContent = 'Enviando pedido para a cantina...';
     try {
@@ -213,19 +262,12 @@ export async function renderCart() {
       }
       if (isLocalSession()) saveCurrentOrder(order);
       clearCart();
+      if (!receipt.isConnected) return;
+      renderReceipt(order, paymentMethod);
+      feedback.dataset.state = '';
+      feedback.textContent = '';
       refresh();
-      feedback.dataset.state = 'success';
-      feedback.textContent = isLocalSession()
-        ? `Pedido de demonstração salvo neste navegador. Código ${order.pickup_code}.`
-        : `Pedido ${guardian ? `de ${linkedChild.name} ` : ''}enviado para a cantina. Código de retirada ${order.pickup_code}.`;
-      if (paymentMethod !== 'canteen' && order.payment_method !== paymentMethod) {
-        feedback.textContent += isSimulatedPayment(paymentMethod)
-          ? ' A simulação Pix não foi registrada.'
-          : ' O Pix não foi registrado neste pedido. Pague na cantina.';
-      }
-      result.innerHTML = paymentInstructions(order, pix);
-      bindPixCopy(result);
-      trackLink.hidden = false;
+      receiptTitle.focus();
     } catch (error) {
       feedback.dataset.state = 'error';
       feedback.textContent = error.message || 'Não foi possível enviar o pedido.';

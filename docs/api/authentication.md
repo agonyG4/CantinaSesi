@@ -231,3 +231,13 @@ token is held in memory only and never persisted by the CLI.
 - Uma conta de responsável faz pedidos para um aluno vinculado e vê apenas
   os pedidos que ela própria fez. O aluno também vê esses pedidos. A API não
   aceita escolher outro aluno com base em um parâmetro do pedido.
+
+### Matrícula e turma
+
+A conta comum pode preencher sua matrícula no cadastro inicial, mas não altera
+matrícula ou turma pelo perfil. Administradores usam **Cantina → Alunos**.
+A listagem em `GET /api/v1/admin/students` e a atualização em
+`PATCH /api/v1/admin/students/{id}` exigem uma sessão de administrador.
+O PATCH aceita `student_id` (matrícula) e `class_name` (pode ser nulo).
+O identificador da conta não muda, então os pedidos e vínculos existentes
+continuam associados ao mesmo aluno.
