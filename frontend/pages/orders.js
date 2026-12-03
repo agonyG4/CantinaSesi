@@ -4,13 +4,12 @@ import { apiErrorMessage, apiRequest, getAccessToken, getSessionUser, isLocalSes
 import { pageShell } from '../lib/app-shell.js';
 import { loadProducts } from '../lib/catalog.js';
 import { escapeHtml } from '../lib/dom.js';
+import { generateGuardianInvite, loadGuardianChild } from '../lib/family-account.js';
 import { itemCountLabel, money } from '../lib/format.js';
 import {
   orderIdLabel,
   orderItemsLabel,
-  orderStatusIndex,
   orderStatusLabel,
-  orderStatuses,
   readLocalOrders,
 } from '../lib/orders.js';
 import { readJson, PROFILE_KEY } from '../lib/storage.js';
@@ -19,12 +18,14 @@ import { loadStorefront, renderOrderHighlights } from '../lib/storefront.js';
 import { openProfileModal } from '../profile-modal.js';
 
 let orderRefreshTimer;
+let clearGuardianInvite = () => {};
 const highlights = '<section class="order-highlights" id="order-highlights" aria-label="Destaques e promoções" hidden></section>';
 
 function loadProfile() {
   const user = getSessionUser();
   const profileKey = `${PROFILE_KEY}:${user?.id || user?.email || 'default'}`;
-  return { name: 'Estudante', ...user, ...readJson(profileKey, {}), profileKey };
+  const savedName = readJson(profileKey, {})?.name;
+  return { name: typeof savedName === 'string' && savedName.trim() ? savedName.trim() : user?.name || 'Estudante', profileKey };
 }
 
 function isFinishedOrder(status) {
@@ -36,18 +37,12 @@ function emptyOrderMarkup() {
 }
 
 function trackingMarkup(order) {
-  const currentIndex = orderStatusIndex(order.status);
-  const labels = [
-    order.status === 'pending' ? orderStatuses[0][1] : orderStatuses[1][1],
-    orderStatuses[2][1],
-    orderStatuses[3][1],
-    orderStatuses[4][1],
-  ];
-  const tracker = order.status === 'cancelled'
-    ? ''
-    : `<ol class="status-tracker">${labels.map((label, index) => `<li class="${currentIndex > index ? 'done' : currentIndex === index ? 'current' : ''}"><span class="status-dot"></span>${label}</li>`).join('')}</ol>`;
+  const ready = !isFinishedOrder(order.status);
+  const guidance = ready
+    ? '<p>Mostre este código no balcão para retirar seu pedido.</p>'
+    : order.status === 'cancelled' ? '<p class="order-cancelled-note">Este pedido foi cancelado.</p>' : '';
   const statusClass = order.status === 'cancelled' ? ' is-cancelled' : '';
-  return `<article class="current-order-card${statusClass}"><span class="order-status-pill">${orderStatusLabel(order.status)}</span><h3>${escapeHtml(orderIdLabel(order))}</h3><p>${itemCountLabel(order.items?.reduce((total, item) => total + (item.quantity || 0), 0))} • ${money(order.total || 0)}</p>${tracker}${order.pickup_code ? `<div class="pickup-code"><span>Código de retirada</span><strong>${escapeHtml(order.pickup_code)}</strong></div>` : ''}${order.status === 'cancelled' ? '<p class="order-cancelled-note">Este pedido foi cancelado.</p>' : ''}</article>`;
+  return `<article class="current-order-card${statusClass}"><span class="order-status-pill">${orderStatusLabel(order.status)}</span><h3>${escapeHtml(orderIdLabel(order))}</h3><p>${itemCountLabel(order.items?.reduce((total, item) => total + (item.quantity || 0), 0))} • ${money(order.total || 0)}</p>${guidance}${ready && order.pickup_code ? `<div class="pickup-code"><span>Código de retirada</span><strong>${escapeHtml(order.pickup_code)}</strong></div>` : ''}</article>`;
 }
 
 async function loadOrderHistory() {
@@ -68,8 +63,69 @@ function orderHistoryMarkup(orders) {
     .join('');
 }
 
+function bindGuardianInvite(sessionToken) {
+  const button = document.querySelector('[data-family-invite]');
+  const copy = document.querySelector('[data-copy-invite]');
+  const result = document.querySelector('.family-invite-result');
+  const field = document.querySelector('#family-invite-code');
+  const status = document.querySelector('[data-family-invite-status]');
+  let expires = 0;
+  let timer;
+  const currentSession = () => button.isConnected && getAccessToken() === sessionToken;
+  function hideCode() {
+    window.clearTimeout(timer);
+    field.value = '';
+    result.hidden = true;
+    expires = 0;
+  }
+  document.addEventListener('session-expired', hideCode, { once: true });
+  clearGuardianInvite = () => {
+    document.removeEventListener('session-expired', hideCode);
+    hideCode();
+  };
+  button.addEventListener('click', async () => {
+    if (!currentSession() || button.disabled) return;
+    button.disabled = true;
+    hideCode();
+    status.textContent = 'Gerando convite…';
+    try {
+      const { code, seconds } = await generateGuardianInvite();
+      if (!currentSession()) return;
+      field.value = code;
+      expires = Date.now() + seconds * 1000;
+      result.hidden = false;
+      button.textContent = 'Gerar novo convite';
+      const validity = seconds >= 60
+        ? `cerca de ${Math.round(seconds / 60)} min`
+        : `${seconds} s`;
+      status.textContent = `Válido por ${validity}. Use com a sua matrícula no cadastro de responsável.`;
+      timer = window.setTimeout(() => {
+        hideCode();
+        if (currentSession()) status.textContent = 'Este convite expirou. Gere outro se precisar.';
+      }, seconds * 1000);
+    } catch (error) {
+      if (button.isConnected) status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  copy.addEventListener('click', async () => {
+    if (!currentSession() || !field.value || Date.now() >= expires) return;
+    try {
+      await navigator.clipboard.writeText(field.value);
+      status.textContent = 'Convite copiado. Compartilhe apenas com seu responsável.';
+    } catch {
+      field.focus();
+      field.select();
+      status.textContent = 'Código selecionado. Use o comando Copiar do seu dispositivo.';
+    }
+  });
+}
+
 export function renderOrders() {
   window.clearTimeout(orderRefreshTimer);
+  clearGuardianInvite();
+  clearGuardianInvite = () => {};
   if (!getAccessToken()) {
     pageShell('orders', `<section class="access-denied">
       <h1>Meus pedidos</h1>
@@ -81,10 +137,14 @@ export function renderOrders() {
   }
 
   const profile = loadProfile();
+  const sessionUser = getSessionUser();
+  const sessionToken = getAccessToken();
+  const guardian = sessionUser?.role === 'guardian' && !isLocalSession();
+  const student = sessionUser?.role === 'student' && !isLocalSession();
   const firstName = escapeHtml(profile.name.split(' ')[0] || 'estudante');
   const initial = escapeHtml(profile.name.trim().charAt(0).toUpperCase() || 'E');
   pageShell('orders', `
-    <section class="page-heading"><h1>Olá, ${firstName}</h1><p>Acompanhe seus pedidos da cantina.</p></section>
+    <section class="page-heading"><h1>Olá, ${firstName}</h1><p>${guardian ? 'Acompanhe os pedidos que você fez para o aluno vinculado.' : 'Acompanhe seus pedidos da cantina.'}</p></section>
     ${highlights}
     <section class="orders-layout">
       <section class="current-order">
@@ -97,7 +157,21 @@ export function renderOrders() {
       <article class="profile-card">
         <div class="avatar">${initial}</div>
         <div class="profile-name"><h2>${escapeHtml(profile.name)}</h2><span>${escapeHtml(profile.email || '')}</span></div>
-        <button class="dark-action" type="button" data-edit-profile>Editar perfil neste navegador</button>
+        ${guardian ? `<section class="family-panel family-profile" aria-label="Vínculo do responsável">
+          <span class="family-eyebrow">Conta de responsável</span>
+          <p id="family-linked-child" role="status">Consultando o vínculo…</p>
+        </section>` : '<button class="dark-action" type="button" data-edit-profile>Editar perfil neste navegador</button>'}
+        ${student ? `<section class="family-panel family-profile" aria-labelledby="family-invite-title">
+          <h3 id="family-invite-title">Vincular responsável</h3>
+          <p>Gere um convite de uso único e envie apenas para seu responsável. Não compartilhe sua senha.</p>
+          <button class="dark-action" type="button" data-family-invite>Gerar convite</button>
+          <div class="family-invite-result" hidden>
+            <label for="family-invite-code">Código do convite</label>
+            <input id="family-invite-code" type="text" autocomplete="off" spellcheck="false" readonly />
+            <button class="refresh-order" type="button" data-copy-invite>Copiar convite</button>
+          </div>
+          <p class="family-invite-status" role="status" data-family-invite-status></p>
+        </section>` : ''}
       </article>
       <section class="order-history"><h2>Histórico de pedidos</h2><div id="order-history-content" class="history-list"></div></section>
     </section>
@@ -111,6 +185,15 @@ export function renderOrders() {
   const history = document.querySelector('#order-history-content');
   const updated = document.querySelector('#order-last-updated');
   const refreshButton = document.querySelector('[data-refresh-order]');
+  if (guardian) {
+    const linked = document.querySelector('#family-linked-child');
+    loadGuardianChild().then((child) => {
+      if (linked.isConnected && getAccessToken() === sessionToken) linked.textContent = `Aluno vinculado: ${child.name}`;
+    }).catch((error) => {
+      if (linked.isConnected && getAccessToken() === sessionToken) linked.textContent = error.message;
+    });
+  }
+  if (student) bindGuardianInvite(sessionToken);
   let previous;
   let refreshing = false;
 
@@ -128,7 +211,7 @@ export function renderOrders() {
         history.innerHTML = orderHistoryMarkup(orders);
         payment.replaceChildren();
         if (order && order.payment_method && order.payment_method !== 'canteen') {
-          if (order.status === 'pending') {
+          if (!isFinishedOrder(order.status) && !order.payment_verified) {
             payment.innerHTML = paymentInstructions(order, (await storefront).pix);
             bindPixCopy(payment);
           } else {

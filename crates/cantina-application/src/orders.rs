@@ -10,13 +10,14 @@ use tokio::sync::Mutex;
 use cantina_core::auth::Principal;
 use cantina_core::catalog::ProductId;
 use cantina_core::orders::{Order, OrderId, OrderItem, OrderStatus, PaymentMethod, PickupCode};
-use cantina_core::users::{UserId, UserRole};
+use cantina_core::users::{UserId, UserRole, UserStatus};
 
 use crate::auth::AuthorizationService;
 use crate::error::ApplicationError;
 use crate::ports::{
     Clock, IdGenerator, OrderRepository, PickupCodeGenerator, ProductRepository, UserRepository,
 };
+use crate::registration::StudentRegistrationRepository;
 
 /// Input line of a [`CreateOrderCommand`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,8 +28,7 @@ pub struct OrderItemInput {
 
 /// Command for the `CreateOrder` use case.
 ///
-/// The student identity never comes from the client: it is taken from the
-/// authenticated [`Principal`].
+/// The student identity comes from the authenticated principal or verified guardian link.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreateOrderCommand {
     pub items: Vec<OrderItemInput>,
@@ -106,6 +106,7 @@ pub struct OrderService {
     pickup_codes: Arc<dyn PickupCodeGenerator>,
     clock: Arc<dyn Clock>,
     status_changes: Mutex<()>,
+    family_accounts: Option<Arc<dyn StudentRegistrationRepository>>,
 }
 
 impl OrderService {
@@ -126,6 +127,42 @@ impl OrderService {
             pickup_codes,
             clock,
             status_changes: Mutex::new(()),
+            family_accounts: None,
+        }
+    }
+
+    /// Enables guardian orders using the same confirmed account links as authentication.
+    pub fn with_family_accounts(
+        mut self,
+        accounts: Arc<dyn StudentRegistrationRepository>,
+    ) -> Self {
+        self.family_accounts = Some(accounts);
+        self
+    }
+
+    async fn order_student(&self, principal: &Principal) -> Result<UserId, ApplicationError> {
+        match principal.role() {
+            UserRole::Student => Ok(principal.user_id().clone()),
+            UserRole::Guardian => {
+                let accounts = self
+                    .family_accounts
+                    .as_ref()
+                    .ok_or(ApplicationError::Forbidden)?;
+                let link = accounts
+                    .linked_student(principal.user_id())
+                    .await?
+                    .ok_or(ApplicationError::Forbidden)?;
+                let child = self
+                    .users
+                    .find_user_by_id(&link.user_id)
+                    .await?
+                    .filter(|user| {
+                        user.role() == UserRole::Student && user.status() == UserStatus::Active
+                    })
+                    .ok_or(ApplicationError::Forbidden)?;
+                Ok(child.id().clone())
+            }
+            _ => Err(ApplicationError::Forbidden),
         }
     }
 
@@ -142,15 +179,14 @@ impl OrderService {
 
     /// `CreateOrder` use case.
     ///
-    /// Only students may order; the student identity is derived from the
-    /// authenticated principal. Validates the command, resolves products
-    /// against the catalog and persists a new order in `Pending` status.
+    /// A student or a linked guardian may order. Validates the command, resolves products
+    /// against the catalog and persists a new order ready for pickup.
     pub async fn create_order(
         &self,
         principal: &Principal,
         command: CreateOrderCommand,
     ) -> Result<OrderDto, ApplicationError> {
-        AuthorizationService::require_any_role(principal, &[UserRole::Student])?;
+        let student_id = self.order_student(principal).await?;
 
         if command.items.is_empty() {
             return Err(ApplicationError::EmptyOrder);
@@ -179,12 +215,15 @@ impl OrderService {
 
         let order = Order::new(
             self.ids.new_order_id(),
-            principal.user_id().clone(),
+            student_id,
             items,
             self.pickup_codes.generate(),
             self.clock.now(),
         )?
-        .with_payment_method(command.payment_method);
+        .with_payment_method(command.payment_method)
+        .with_guardian(
+            (principal.role() == UserRole::Guardian).then(|| principal.user_id().clone()),
+        );
         self.orders.save_order(&order).await?;
         Ok(order.into())
     }
@@ -236,9 +275,16 @@ impl OrderService {
                     id: id.to_string(),
                 })?;
 
-        let is_owner = order.student_id() == principal.user_id();
+        let is_owner =
+            principal.role() == UserRole::Student && order.student_id() == principal.user_id();
+        let is_guardian = principal.role() == UserRole::Guardian
+            && order.guardian_id() == Some(principal.user_id())
+            && self
+                .order_student(principal)
+                .await
+                .is_ok_and(|id| &id == order.student_id());
         let is_staff = principal.has_any_role(&[UserRole::Canteen, UserRole::Admin]);
-        if !is_owner && !is_staff {
+        if !is_owner && !is_staff && !is_guardian {
             return Err(ApplicationError::NotFound {
                 resource: "order",
                 id: id.to_string(),
@@ -250,17 +296,16 @@ impl OrderService {
 
     /// `ListStudentOrders` use case.
     ///
-    /// Students list only their own history; the student id comes from the
-    /// principal, never from the command.
+    /// Students see orders for them; guardians only see orders they submitted.
     pub async fn list_student_orders(
         &self,
         principal: &Principal,
     ) -> Result<Vec<OrderDto>, ApplicationError> {
-        AuthorizationService::require_any_role(principal, &[UserRole::Student])?;
-        let mut orders = self
-            .orders
-            .list_orders_for_student(principal.user_id())
-            .await?;
+        let student_id = self.order_student(principal).await?;
+        let mut orders = self.orders.list_orders_for_student(&student_id).await?;
+        if principal.role() == UserRole::Guardian {
+            orders.retain(|order| order.guardian_id() == Some(principal.user_id()));
+        }
         // Newest first, so the student history always starts with the order
         // they are tracking. Ids break ties when the clock has no resolution.
         orders.sort_by(|left, right| {
@@ -288,7 +333,7 @@ impl OrderService {
     ) -> Result<Vec<OrderDto>, ApplicationError> {
         AuthorizationService::require_any_role(principal, &[UserRole::Canteen, UserRole::Admin])?;
         let mut orders = self.orders.list_active_canteen_orders().await?;
-        // The board is a queue: the oldest order is prepared first.
+        // The board is a queue: the oldest order appears first.
         orders.sort_by(|left, right| {
             left.created_at()
                 .cmp(&right.created_at())
@@ -345,7 +390,7 @@ impl OrderService {
                     id: id.to_string(),
                 })?;
         order.change_status_at(target, self.clock.now())?;
-        if payment_verified && matches!(target, OrderStatus::Confirmed | OrderStatus::Delivered) {
+        if payment_verified && target == OrderStatus::Delivered {
             order.verify_payment();
         }
         self.orders.save_order(&order).await?;

@@ -38,9 +38,6 @@ pub async fn run(
             return Ok(());
         }
         OrdersSub::Show(order) => (order, None),
-        OrdersSub::Confirm(order) => (order, Some("confirmed")),
-        OrdersSub::Prepare(order) => (order, Some("preparing")),
-        OrdersSub::Ready(order) => (order, Some("ready")),
         OrdersSub::Deliver(order) => (order, Some("delivered")),
         OrdersSub::Cancel(order) => (order, Some("cancelled")),
     };

@@ -55,13 +55,8 @@ impl fmt::Display for PickupCode {
 /// Lifecycle state of an [`Order`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum OrderStatus {
-    /// Order received, awaiting confirmation.
-    Pending,
-    /// Order accepted by the cafeteria.
-    Confirmed,
-    /// Order is being prepared.
-    Preparing,
-    /// Order is ready for pickup.
+    /// Order is ready for pickup. Older active statuses load as ready.
+    #[serde(alias = "Pending", alias = "Confirmed", alias = "Preparing")]
     Ready,
     /// Order was handed to the student.
     Delivered,
@@ -73,9 +68,6 @@ impl OrderStatus {
     /// Returns the canonical lowercase representation of the status.
     pub fn as_str(&self) -> &'static str {
         match self {
-            Self::Pending => "pending",
-            Self::Confirmed => "confirmed",
-            Self::Preparing => "preparing",
             Self::Ready => "ready",
             Self::Delivered => "delivered",
             Self::Cancelled => "cancelled",
@@ -84,22 +76,14 @@ impl OrderStatus {
 
     /// Returns `true` when the order is still being worked on.
     pub fn is_active(self) -> bool {
-        matches!(
-            self,
-            Self::Pending | Self::Confirmed | Self::Preparing | Self::Ready
-        )
+        self == Self::Ready
     }
 
     /// Returns `true` when `self` may legally move to `target`.
     pub fn can_transition_to(self, target: Self) -> bool {
         matches!(
             (self, target),
-            (Self::Pending, Self::Confirmed)
-                | (Self::Pending, Self::Cancelled)
-                | (Self::Confirmed, Self::Preparing)
-                | (Self::Confirmed, Self::Cancelled)
-                | (Self::Preparing, Self::Ready)
-                | (Self::Ready, Self::Delivered)
+            (Self::Ready, Self::Delivered | Self::Cancelled)
         )
     }
 }
@@ -115,9 +99,6 @@ impl FromStr for OrderStatus {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value.trim().to_ascii_lowercase().as_str() {
-            "pending" => Ok(Self::Pending),
-            "confirmed" => Ok(Self::Confirmed),
-            "preparing" => Ok(Self::Preparing),
             "ready" => Ok(Self::Ready),
             "delivered" => Ok(Self::Delivered),
             "cancelled" => Ok(Self::Cancelled),
@@ -195,6 +176,8 @@ impl PaymentMethod {
 pub struct Order {
     id: OrderId,
     student_id: UserId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    guardian_id: Option<UserId>,
     items: Vec<OrderItem>,
     status: OrderStatus,
     pickup_code: PickupCode,
@@ -208,7 +191,7 @@ pub struct Order {
 }
 
 impl Order {
-    /// Creates an order in `Pending` status.
+    /// Creates an order ready for pickup.
     ///
     /// Rejects orders without items and items with quantity zero.
     pub fn new(
@@ -227,8 +210,9 @@ impl Order {
         Ok(Self {
             id,
             student_id,
+            guardian_id: None,
             items,
-            status: OrderStatus::Pending,
+            status: OrderStatus::Ready,
             pickup_code,
             created_at,
             payment_method: PaymentMethod::default(),
@@ -270,7 +254,18 @@ impl Order {
         &self.id
     }
 
-    /// Returns the student who placed the order.
+    /// Records which authorized guardian submitted the order, if applicable.
+    pub fn with_guardian(mut self, guardian_id: Option<UserId>) -> Self {
+        self.guardian_id = guardian_id;
+        self
+    }
+
+    /// Returns the guardian who placed the order, if any.
+    pub fn guardian_id(&self) -> Option<&UserId> {
+        self.guardian_id.as_ref()
+    }
+
+    /// Returns the student who will receive the order.
     pub fn student_id(&self) -> &UserId {
         &self.student_id
     }
@@ -390,39 +385,14 @@ mod tests {
     /// Returns a sample order moved to `status` through a legal path.
     fn order_in(status: OrderStatus) -> Order {
         let mut order = sample_order();
-        let path: &[OrderStatus] = match status {
-            OrderStatus::Pending => &[],
-            OrderStatus::Confirmed => &[OrderStatus::Confirmed],
-            OrderStatus::Preparing => &[OrderStatus::Confirmed, OrderStatus::Preparing],
-            OrderStatus::Ready => &[
-                OrderStatus::Confirmed,
-                OrderStatus::Preparing,
-                OrderStatus::Ready,
-            ],
-            OrderStatus::Delivered => &[
-                OrderStatus::Confirmed,
-                OrderStatus::Preparing,
-                OrderStatus::Ready,
-                OrderStatus::Delivered,
-            ],
-            OrderStatus::Cancelled => &[OrderStatus::Cancelled],
-        };
-        for target in path {
-            order.change_status(*target).unwrap();
+        if status != OrderStatus::Ready {
+            order.change_status(status).unwrap();
         }
         order
     }
 
     #[test]
     fn parses_known_statuses_case_insensitively() {
-        assert_eq!(
-            "pending".parse::<OrderStatus>().unwrap(),
-            OrderStatus::Pending
-        );
-        assert_eq!(
-            "CONFIRMED".parse::<OrderStatus>().unwrap(),
-            OrderStatus::Confirmed
-        );
         assert_eq!(
             " Ready ".parse::<OrderStatus>().unwrap(),
             OrderStatus::Ready
@@ -438,6 +408,20 @@ mod tests {
     }
 
     #[test]
+    fn stored_preparation_states_remain_retrievable_as_ready() {
+        use serde::Deserialize;
+        use serde::de::value::{Error, StrDeserializer};
+        for legacy in ["Pending", "Confirmed", "Preparing"] {
+            let status = OrderStatus::deserialize(StrDeserializer::<Error>::new(legacy)).unwrap();
+            assert_eq!(status, OrderStatus::Ready);
+            assert!(
+                legacy.parse::<OrderStatus>().is_err(),
+                "legacy status is not a writable API state"
+            );
+        }
+    }
+
+    #[test]
     fn rejects_unknown_statuses() {
         let err = "shipped".parse::<OrderStatus>().unwrap_err();
         assert_eq!(err.to_string(), "unknown order status 'shipped'");
@@ -446,11 +430,7 @@ mod tests {
     #[test]
     fn accepts_every_valid_transition() {
         let transitions = [
-            (OrderStatus::Pending, OrderStatus::Confirmed),
-            (OrderStatus::Pending, OrderStatus::Cancelled),
-            (OrderStatus::Confirmed, OrderStatus::Preparing),
-            (OrderStatus::Confirmed, OrderStatus::Cancelled),
-            (OrderStatus::Preparing, OrderStatus::Ready),
+            (OrderStatus::Ready, OrderStatus::Cancelled),
             (OrderStatus::Ready, OrderStatus::Delivered),
         ];
         for (from, to) in transitions {
@@ -464,11 +444,11 @@ mod tests {
     #[test]
     fn rejects_invalid_transitions_with_typed_error() {
         let cases = [
-            (OrderStatus::Pending, OrderStatus::Preparing),
-            (OrderStatus::Confirmed, OrderStatus::Ready),
-            (OrderStatus::Ready, OrderStatus::Cancelled),
-            (OrderStatus::Delivered, OrderStatus::Confirmed),
-            (OrderStatus::Cancelled, OrderStatus::Pending),
+            (OrderStatus::Ready, OrderStatus::Ready),
+            (OrderStatus::Delivered, OrderStatus::Cancelled),
+            (OrderStatus::Delivered, OrderStatus::Ready),
+            (OrderStatus::Cancelled, OrderStatus::Delivered),
+            (OrderStatus::Cancelled, OrderStatus::Ready),
         ];
         for (from, to) in cases {
             assert!(
@@ -511,13 +491,12 @@ mod tests {
     fn computes_total_in_minor_units() {
         let order = sample_order();
         assert_eq!(order.total(), 1000);
-        assert_eq!(order.status(), OrderStatus::Pending);
+        assert_eq!(order.status(), OrderStatus::Ready);
         assert_eq!(order.pickup_code().as_str(), "A7F2");
     }
 
     #[test]
     fn status_exposes_active_state() {
-        assert!(OrderStatus::Pending.is_active());
         assert!(OrderStatus::Ready.is_active());
         assert!(!OrderStatus::Delivered.is_active());
         assert!(!OrderStatus::Cancelled.is_active());

@@ -182,7 +182,7 @@ async fn creates_an_order_through_the_repository_ports() {
         .unwrap();
 
     assert_eq!(dto.id.as_str(), "order_1");
-    assert_eq!(dto.status, OrderStatus::Pending);
+    assert_eq!(dto.status, OrderStatus::Ready);
     assert_eq!(dto.total, 1000);
     assert_eq!(dto.pickup_code.as_str(), "A7F2");
     assert_eq!(dto.items.len(), 1);
@@ -281,18 +281,15 @@ async fn changes_status_through_valid_transitions() {
         .await
         .unwrap();
 
-    for target in [
-        OrderStatus::Confirmed,
-        OrderStatus::Preparing,
-        OrderStatus::Ready,
-        OrderStatus::Delivered,
-    ] {
-        let dto = service
-            .change_status(&canteen_principal(), OrderId::new("order_1"), target)
-            .await
-            .unwrap();
-        assert_eq!(dto.status, target);
-    }
+    let dto = service
+        .change_status(
+            &canteen_principal(),
+            OrderId::new("order_1"),
+            OrderStatus::Delivered,
+        )
+        .await
+        .unwrap();
+    assert_eq!(dto.status, OrderStatus::Delivered);
 }
 
 #[tokio::test]
@@ -313,7 +310,7 @@ async fn rejects_invalid_transitions() {
         .change_status(
             &canteen_principal(),
             OrderId::new("order_1"),
-            OrderStatus::Preparing,
+            OrderStatus::Ready,
         )
         .await
         .unwrap_err();
@@ -323,7 +320,7 @@ async fn rejects_invalid_transitions() {
         ApplicationError::InvalidStatusTransition {
             ref from,
             ref to
-        } if from == "pending" && to == "preparing"
+        } if from == "ready" && to == "ready"
     ));
 }
 
@@ -576,7 +573,7 @@ async fn only_canteen_staff_may_list_the_board_or_change_status() {
         .change_status(
             &student_principal(),
             OrderId::new("order_1"),
-            OrderStatus::Confirmed,
+            OrderStatus::Delivered,
         )
         .await
         .unwrap_err();

@@ -82,6 +82,7 @@ async fn failing_router() -> axum::Router<()> {
             cantina_infrastructure::security::passwords::Argon2PasswordService::new(),
         ),
         ids: ids.clone(),
+        tokens: Arc::new(cantina_infrastructure::security::tokens::OsRngSessionTokenService),
     });
     let auth = AuthService::new(
         repositories.users.clone(),
@@ -1732,7 +1733,7 @@ async fn student_order_appears_on_the_canteen_board() {
     let canteen = canteen_token(&router).await;
 
     let created = create_student_order(&router, &student).await;
-    assert_eq!(created["status"], "pending");
+    assert_eq!(created["status"], "ready");
     assert_eq!(created["total"], 500);
     assert_eq!(created["payment_method"], "canteen");
     assert_eq!(created["items"][0]["product_name"], "Brigadeiro");
@@ -1743,7 +1744,7 @@ async fn student_order_appears_on_the_canteen_board() {
     let items = json["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["id"], created["id"]);
-    assert_eq!(items[0]["status"], "pending");
+    assert_eq!(items[0]["status"], "ready");
     assert_eq!(items[0]["student_id"], "user_student_1");
     assert_eq!(
         items[0]["student_name"], "Ana Souza",
@@ -1752,7 +1753,7 @@ async fn student_order_appears_on_the_canteen_board() {
 }
 
 #[tokio::test]
-async fn canteen_advances_status_and_student_sees_the_update() {
+async fn canteen_delivers_immediately_and_student_sees_the_update() {
     let router = router().await;
     let student = student_token(&router).await;
     let canteen = canteen_token(&router).await;
@@ -1762,23 +1763,19 @@ async fn canteen_advances_status_and_student_sees_the_update() {
         created["id"].as_str().unwrap()
     );
 
-    for expected in ["confirmed", "preparing", "ready"] {
-        let (status, _, json) = authed_request(
-            &router,
-            "PATCH",
-            &uri,
-            &canteen,
-            Some(serde_json::json!({ "status": expected })),
-        )
-        .await;
-        assert_eq!(
-            status,
-            StatusCode::OK,
-            "transition to {expected} must succeed"
-        );
-        assert_eq!(json["status"], expected);
-        assert_eq!(json["student_name"], "Ana Souza");
-    }
+    assert_eq!(created["status"], "ready");
+    assert!(!created["pickup_code"].as_str().unwrap().is_empty());
+    let (status, _, json) = authed_request(
+        &router,
+        "PATCH",
+        &uri,
+        &canteen,
+        Some(serde_json::json!({ "status": "delivered" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(json["status"], "delivered");
+    assert_eq!(json["student_name"], "Ana Souza");
 
     let (status, _, json) = authenticated_get(
         &router,
@@ -1788,7 +1785,7 @@ async fn canteen_advances_status_and_student_sees_the_update() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
-        json["status"], "ready",
+        json["status"], "delivered",
         "the student tracking sees the change"
     );
 }
@@ -1820,26 +1817,17 @@ async fn delivered_order_leaves_the_canteen_board() {
         created["id"].as_str().unwrap()
     );
 
-    for target in ["confirmed", "preparing", "ready", "delivered"] {
-        let (status, _, updated) = authed_request(
-            &router,
-            "PATCH",
-            &uri,
-            &canteen,
-            Some(serde_json::json!({
-                "status": target,
-                "payment_verified": target == "confirmed",
-            })),
-        )
-        .await;
-        assert_eq!(
-            status,
-            StatusCode::OK,
-            "transition to {target} must succeed"
-        );
-        assert_eq!(updated["payment_method"], "pix_qr");
-        assert_eq!(updated["payment_verified"], true);
-    }
+    let (status, _, updated) = authed_request(
+        &router,
+        "PATCH",
+        &uri,
+        &canteen,
+        Some(serde_json::json!({ "status": "delivered", "payment_verified": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["payment_method"], "pix_qr");
+    assert_eq!(updated["payment_verified"], true);
 
     let (status, _, json) = authenticated_get(&router, "/api/v1/canteen/orders", &canteen).await;
     assert_eq!(status, StatusCode::OK);
@@ -1891,7 +1879,7 @@ async fn canteen_rejects_an_invalid_status_transition() {
         "PATCH",
         &uri,
         &canteen,
-        Some(serde_json::json!({ "status": "delivered" })),
+        Some(serde_json::json!({ "status": "ready" })),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -2107,4 +2095,191 @@ async fn product_photo_replacement_is_staff_only_and_publicly_readable() {
             .as_ref(),
         jpeg
     );
+}
+
+#[tokio::test]
+async fn guardian_invite_is_private_bound_to_enrollment_and_single_use() {
+    let app = router().await;
+    let register_child = post(
+        &app,
+        "/api/v1/auth/register",
+        serde_json::json!({
+            "name": "Aluno de Teste", "email": "family-child@example.test",
+            "student_id": "TESTE-FAMILIA", "password": "FamilyTest!2026",
+        }),
+    )
+    .await;
+    assert_eq!(register_child.0, StatusCode::CREATED);
+    let child_id = register_child.2["id"].as_str().unwrap();
+    let child = token_for(&app, "family-child@example.test", "FamilyTest!2026").await;
+    let other_child = student_token(&app).await;
+    let cantina = canteen_token(&app).await;
+    let path = "/api/v1/auth/guardian-invite";
+    assert_eq!(
+        authed_request(&app, "POST", path, "", None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        authed_request(&app, "POST", path, &cantina, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let first = authed_request(&app, "POST", path, &child, None).await;
+    assert_eq!(first.0, StatusCode::OK);
+    assert_eq!(first.1["cache-control"], "no-store");
+    assert_eq!(first.2["expires_in_seconds"], 900);
+    let current = authed_request(&app, "POST", path, &child, None).await;
+    let code = current.2["code"].as_str().unwrap();
+
+    let request = |email: &str, matricula: &str, invite: &str| {
+        serde_json::json!({
+            "name": "Responsável de Teste", "email": email, "student_id": matricula,
+            "invite_code": invite, "password": "FamilyTest!2026",
+        })
+    };
+    let register = "/api/v1/auth/register-guardian";
+    let email = "family-guardian@example.test";
+    assert_eq!(
+        post(&app, register, request(email, "ERRADA", code)).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        post(
+            &app,
+            register,
+            request(email, "TESTE-FAMILIA", first.2["code"].as_str().unwrap())
+        )
+        .await
+        .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let registered = post(&app, register, request(email, "teste-familia", code)).await;
+    assert_eq!(registered.0, StatusCode::CREATED);
+    assert_eq!(registered.2["role"], "guardian");
+    assert_eq!(
+        post(
+            &app,
+            register,
+            request("replay@example.test", "TESTE-FAMILIA", code)
+        )
+        .await
+        .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let guardian = token_for(&app, email, "FamilyTest!2026").await;
+    let linked = "/api/v1/auth/guardian-child";
+    assert_eq!(
+        authenticated_get(&app, linked, &other_child).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, headers, linked_child) = authenticated_get(&app, linked, &guardian).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["cache-control"], "no-store");
+    assert_eq!(
+        linked_child,
+        serde_json::json!({"name":"Aluno de Teste", "student_id":"TESTE-FAMILIA"})
+    );
+
+    let own_order = create_student_order(&app, &child).await;
+    let guardian_order = create_student_order(&app, &guardian).await;
+    assert_eq!(guardian_order["student_id"], child_id);
+    let own_path = format!("/api/v1/orders/{}", own_order["id"].as_str().unwrap());
+    let guardian_path = format!("/api/v1/orders/{}", guardian_order["id"].as_str().unwrap());
+    assert_eq!(
+        authenticated_get(&app, &own_path, &guardian).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        authenticated_get(&app, &guardian_path, &other_child)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        authenticated_get(&app, &guardian_path, &guardian).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        authenticated_get(&app, &guardian_path, &child).await.0,
+        StatusCode::OK
+    );
+    let history = authenticated_get(&app, "/api/v1/orders", &guardian).await.2;
+    assert_eq!(history["items"].as_array().unwrap().len(), 1);
+    assert_eq!(history["items"][0]["id"], guardian_order["id"]);
+    let board = authenticated_get(&app, "/api/v1/canteen/orders", &cantina)
+        .await
+        .2;
+    assert!(board["items"].as_array().unwrap().iter().any(|entry| {
+        entry["id"] == guardian_order["id"] && entry["student_name"] == "Aluno de Teste"
+    }));
+}
+
+#[tokio::test]
+async fn only_admin_lists_and_edits_student_enrollment_and_class() {
+    let app = router().await;
+    let email = "enrollment-test@example.test";
+    let registered = post(
+        &app,
+        "/api/v1/auth/register",
+        serde_json::json!({
+            "name": "Aluno de Teste", "email": email,
+            "student_id": "OLD-TEST", "password": "EnrollmentTest!2026",
+        }),
+    )
+    .await;
+    assert_eq!(registered.0, StatusCode::CREATED);
+    let id = registered.2["id"].as_str().unwrap();
+    let student = token_for(&app, email, "EnrollmentTest!2026").await;
+    let staff = canteen_token(&app).await;
+    let admin = admin_token(&app).await;
+    let path = format!("/api/v1/admin/students/{id}");
+    let values = serde_json::json!({"student_id":"new-test", "class_name":"  3º DS  "});
+
+    for forbidden in [&student, &staff] {
+        assert_eq!(
+            authenticated_get(&app, "/api/v1/admin/students", forbidden)
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            authed_request(&app, "PATCH", &path, forbidden, Some(values.clone()))
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    let updated = authed_request(&app, "PATCH", &path, &admin, Some(values)).await;
+    assert_eq!(updated.0, StatusCode::OK);
+    assert_eq!(updated.1["cache-control"], "no-store");
+    assert_eq!(
+        updated.2,
+        serde_json::json!({
+            "id": id, "name":"Aluno de Teste", "student_id":"NEW-TEST", "class_name":"3º DS"
+        })
+    );
+    let listed = authenticated_get(&app, "/api/v1/admin/students", &admin).await;
+    assert_eq!(listed.0, StatusCode::OK);
+    assert_eq!(listed.2["items"], serde_json::json!([updated.2]));
+    assert_eq!(
+        authed_request(
+            &app,
+            "PATCH",
+            &path,
+            &admin,
+            Some(serde_json::json!({"student_id":"invalid value", "class_name":null}))
+        )
+        .await
+        .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let cleared = authed_request(
+        &app,
+        "PATCH",
+        &path,
+        &admin,
+        Some(serde_json::json!({"student_id":"NEW-TEST", "class_name":null})),
+    )
+    .await;
+    assert_eq!(cleared.0, StatusCode::OK);
+    assert!(cleared.2["class_name"].is_null());
 }

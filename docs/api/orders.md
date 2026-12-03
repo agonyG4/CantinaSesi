@@ -1,7 +1,7 @@
 # Orders V1 — student checkout and canteen board
 
 This slice is the operational core: a student sends an order, the cafeteria
-staff sees it on the live board, advances its status, and the student tracks
+staff sees it in the pickup queue, records handoff, and the student tracks
 the same order. The formal contract lives in the OpenAPI document served at
 `GET /api/openapi.json`.
 
@@ -16,19 +16,16 @@ rejected with `409 INVALID_STATUS_TRANSITION`.
 
 | From | Allowed next states |
 | --- | --- |
-| `pending` | `confirmed`, `cancelled` |
-| `confirmed` | `preparing`, `cancelled` |
-| `preparing` | `ready` |
-| `ready` | `delivered` |
+| `ready` | `delivered`, `cancelled` |
 | `delivered` | — |
 | `cancelled` | — |
 
-Only `pending`, `confirmed`, `preparing` and `ready` are active; delivered and
-cancelled orders leave the canteen board.
+Orders are ready for pickup immediately. Existing open orders stored with
+older preparation statuses are read as `ready`, with their codes preserved.
 
 ## `POST /api/v1/orders`
 
-Creates an order for the authenticated student. The server resolves product
+Creates an order for the authenticated student or guardian’s linked student. The server resolves product
 names and prices from the catalog; the client only sends identifiers and
 quantities, so prices cannot be tampered with.
 
@@ -47,14 +44,14 @@ Request:
 `pix` (copy and paste), `pix_qr` (scan), `pix_demo` (fake key), and
 `pix_qr_demo` (non-payable QR). It records the selected instructions. The demo
 methods never record payment as received.
-The canteen checks receipt of Pix before confirming the order.
+The canteen checks receipt of real payment at pickup.
 
 Response `201 Created` (with a `Location` header):
 
 ```json
 {
   "id": "order_1796137602988_0",
-  "status": "pending",
+  "status": "ready",
   "total": 1800,
   "pickup_code": "WQ86",
   "student_id": "user_student_1",
@@ -69,7 +66,7 @@ Response `201 Created` (with a `Location` header):
 }
 ```
 
-Errors: `403` for non-student roles, `409 PRODUCT_UNAVAILABLE` for an unknown
+Errors: `403` for roles without customer checkout access, `409 PRODUCT_UNAVAILABLE` for an unknown
 or disabled product, `422 EMPTY_ORDER` / `422 INVALID_QUANTITY` for an invalid
 payload.
 
@@ -80,13 +77,12 @@ available products ordered by units sold in delivered orders.
 
 ## `GET /api/v1/orders/{id}`
 
-Returns one order. Students may only read their own orders; canteen staff and
-admins may read any order. The student app polls this endpoint while tracking
-the current order.
+Returns one order. Students may read orders for them; guardians may read orders they submitted.
+Canteen staff and admins may read any order.
 
 ## `GET /api/v1/orders`
 
-Students list their own orders, newest first. Canteen staff and admins use the
+Students and guardians list orders they can see, newest first. Canteen staff and admins use the
 canteen board instead and receive `403` here.
 
 ```json
@@ -94,7 +90,7 @@ canteen board instead and receive `403` here.
   "items": [
     {
       "id": "order_1796137602988_0",
-      "status": "pending",
+      "status": "ready",
       "total": 1800,
       "pickup_code": "WQ86",
       "student_id": "user_student_1",
@@ -116,7 +112,7 @@ taken from the bearer token, not from a query parameter.
 
 ## `GET /api/v1/canteen/orders`
 
-Canteen staff and admins only. Lists active orders (pending through ready),
+Canteen staff and admins only. Lists orders awaiting pickup,
 oldest first. Pass `closed_since_ms` (Unix timestamp in milliseconds) to also
 include delivered and cancelled orders closed since that instant. Each order
 includes `created_at_ms`, `payment_verified`, and `closed_at_ms` when available.
@@ -149,14 +145,13 @@ never hides the order from the staff.
 
 ## `PATCH /api/v1/canteen/orders/{id}/status`
 
-Canteen staff and admins only. Advances an order along the state machine:
+Canteen staff and admins only. Records pickup or cancels an open order:
 
 ```json
-{ "status": "preparing" }
+{ "status": "delivered", "payment_verified": true }
 ```
 
-Staff can send `"payment_verified": true` when moving to `confirmed` or
-`delivered` after checking receipt. The transition and verification are saved
+Staff can send `"payment_verified": true` when moving to `delivered` after checking receipt. The transition and verification are saved
 together.
 
 Response `200` with the updated order. Errors: `404 NOT_FOUND`,
@@ -188,3 +183,11 @@ Canteen staff use the same login with the `cantina@example.com` demo account
 * Canteen board and catalog editor: `frontend/pages/canteen.js`.
 * Demo accounts (token prefixed with `local:`) still keep orders in
   `localStorage`; real sessions always use the API.
+
+### Retirada no balcão
+
+A equipe autenticada pode buscar pedidos prontos pelo código ou pelo nome do
+aluno no painel da cantina. A busca por nome não é pública. Confirme a
+identidade e confira os itens antes de registrar a entrega, especialmente
+quando houver nomes parecidos. Pedidos feitos pelo responsável aparecem
+no nome do aluno vinculado.

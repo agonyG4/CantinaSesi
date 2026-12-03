@@ -261,15 +261,9 @@ pub enum OrdersSub {
     List,
     /// Show one order, including its items and pickup code.
     Show(OrderIdArgs),
-    /// Accept a pending order.
-    Confirm(OrderIdArgs),
-    /// Start preparing a confirmed order.
-    Prepare(OrderIdArgs),
-    /// Mark an order ready for pickup.
-    Ready(OrderIdArgs),
     /// Record that an order was handed to the student.
     Deliver(OrderIdArgs),
-    /// Cancel a pending or confirmed order.
+    /// Cancel an order waiting for pickup.
     Cancel(OrderIdArgs),
 }
 

@@ -1381,7 +1381,7 @@ fn mutation_api_409_is_reported() {
     server.join().unwrap();
 }
 
-const ORDER_BODY: &str = r#"{"id":"order_1","status":"confirmed","total":750,"pickup_code":"AB12","student_id":"user_1","student_name":"Ana Souza","items":[{"product_id":"product_1","product_name":"Coxinha","unit_price":750,"quantity":1}]}"#;
+const ORDER_BODY: &str = r#"{"id":"order_1","status":"delivered","total":750,"pickup_code":"AB12","student_id":"user_1","student_name":"Ana Souza","items":[{"product_id":"product_1","product_name":"Coxinha","unit_price":750,"quantity":1}]}"#;
 
 #[test]
 fn orders_list_reads_the_authenticated_canteen_queue() {
@@ -1418,10 +1418,10 @@ fn orders_list_reads_the_authenticated_canteen_queue() {
 }
 
 #[test]
-fn orders_confirm_patches_the_status_and_prints_the_order() {
+fn orders_deliver_patches_the_status_and_prints_the_order() {
     let (url, server) = start_server_raw_request(|request| {
         assert!(request.starts_with("PATCH /api/v1/canteen/orders/order_1/status HTTP/1.1"));
-        assert!(request.contains(r#"{"status":"confirmed"}"#));
+        assert!(request.contains(r#"{"status":"delivered"}"#));
         (200, ORDER_BODY.to_string())
     });
     let output = Command::new(BIN)
@@ -1431,7 +1431,7 @@ fn orders_confirm_patches_the_status_and_prints_the_order() {
             "--token",
             "staff-token",
             "orders",
-            "confirm",
+            "deliver",
             "order_1",
         ])
         .output()

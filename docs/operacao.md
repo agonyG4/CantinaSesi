@@ -92,7 +92,7 @@ cargo run -q -p cantina-cli -- products list --all
 cargo run -q -p cantina-cli -- orders list
 ```
 
-Use o ID completo mostrado por `orders list` nos comandos `orders show ID`, `orders confirm ID`, `orders prepare ID`, `orders ready ID` e `orders deliver ID`. `orders cancel ID` se aplica a pedidos recebidos ou confirmados. Use `--format json` para ler as respostas em scripts e `--api-url` para conectar a outra instância.
+Use o ID completo mostrado por `orders list` nos comandos `orders show ID` e `orders deliver ID`. Todo pedido entra pronto para retirada; `orders cancel ID` só se aplica a pedidos ainda não retirados. Use `--format json` para ler as respostas em scripts e `--api-url` para conectar a outra instância.
 
 ```bash
 cargo run -q -p cantina-cli -- auth logout

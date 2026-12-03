@@ -4,23 +4,18 @@ import { getSessionUser } from '../api.js';
 import { isSimulatedPayment } from './payment.js';
 import { readJson, CURRENT_ORDER_KEY, ORDERS_KEY } from './storage.js';
 
-export const orderStatuses = [
-  ['pending', 'Aguardando confirmação'],
-  ['confirmed', 'Pedido confirmado'],
-  ['preparing', 'Em preparo'],
-  ['ready', 'Pronto para retirada'],
-  ['delivered', 'Entregue'],
-  ['cancelled', 'Cancelado'],
-];
+export const orderStatusLabels = {
+  ready: 'Pronto para retirada',
+  delivered: 'Entregue',
+  cancelled: 'Cancelado',
+};
 
-export const orderStatusLabels = Object.fromEntries(orderStatuses);
-
-export function orderStatusIndex(status) {
-  return { pending: 0, confirmed: 0, preparing: 1, ready: 2, delivered: 3, cancelled: 3 }[status] ?? 0;
+export function normalizeOrderStatus(status) {
+  return ['pending', 'confirmed', 'preparing'].includes(status) ? 'ready' : status;
 }
 
 export function orderStatusLabel(status) {
-  return (orderStatusLabels[status] || orderStatusLabels.pending).toUpperCase();
+  return (orderStatusLabels[normalizeOrderStatus(status)] || 'Status indisponível').toUpperCase();
 }
 
 export function orderIdLabel(order) {
@@ -52,9 +47,13 @@ export function saveCurrentOrder(order) {
 
 export function readLocalOrders() {
   const orders = readJson(ORDERS_KEY, []);
-  if (Array.isArray(orders) && orders.length) return orders;
+  if (Array.isArray(orders) && orders.length) return orders.map(normalizeLocalOrder);
   const current = readJson(CURRENT_ORDER_KEY, null);
-  return current ? [current] : [];
+  return current ? [normalizeLocalOrder(current)] : [];
+}
+
+function normalizeLocalOrder(order) {
+  return { ...order, status: normalizeOrderStatus(order.status) };
 }
 
 export function updateLocalOrderStatus(id, status, paymentVerified = false) {
@@ -62,6 +61,9 @@ export function updateLocalOrderStatus(id, status, paymentVerified = false) {
   const orders = readLocalOrders();
   const currentOrder = orders.find((order) => order.id === id);
   if (!currentOrder) throw new Error('Pedido não encontrado.');
+  if (currentOrder.status !== 'ready' || !['delivered', 'cancelled'].includes(status)) {
+    throw new Error('Este pedido já foi encerrado ou não está disponível para retirada.');
+  }
   const updated = {
     ...currentOrder,
     status,
@@ -90,7 +92,7 @@ export function createLocalOrder(cart, paymentMethod = 'canteen') {
     student_id: user?.id || 'local_student',
     student_name: user?.name || 'Aluno',
     student_email: user?.email || '',
-    status: 'pending',
+    status: 'ready',
     payment_method: isSimulatedPayment(paymentMethod) ? paymentMethod : 'canteen',
     created_at_ms: Date.now(),
     total: cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),

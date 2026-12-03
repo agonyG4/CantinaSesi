@@ -143,16 +143,16 @@ pub(super) async fn popular_products(
 
 /// `GET /api/v1/orders`
 ///
-/// Students list their own order history; canteen staff and admins use the
+/// Students list orders for them; guardians see only orders they placed. Staff use the
 /// canteen board instead.
 #[utoipa::path(
     get,
     path = "/api/v1/orders",
     security(("auth_bearer" = [])),
     responses(
-        (status = 200, description = "Orders created by the authenticated student", body = OrderListResponse),
+        (status = 200, description = "Orders visible to the authenticated customer", body = OrderListResponse),
         (status = 401, description = "Authentication required or invalid token", body = ErrorResponse),
-        (status = 403, description = "Only student accounts have an order history", body = ErrorResponse),
+        (status = 403, description = "Only student or linked guardian accounts have a customer order history", body = ErrorResponse),
     ),
 )]
 async fn list_orders(
@@ -183,7 +183,7 @@ async fn list_orders(
         )),
         (status = 400, description = "Invalid request body", body = ErrorResponse),
         (status = 401, description = "Authentication required or invalid token", body = ErrorResponse),
-        (status = 403, description = "Only student accounts may create orders", body = ErrorResponse),
+        (status = 403, description = "Only student or linked guardian accounts may create orders", body = ErrorResponse),
         (status = 409, description = "A product is unavailable", body = ErrorResponse),
         (status = 422, description = "The order or quantity is invalid", body = ErrorResponse),
     ),
@@ -229,8 +229,8 @@ async fn create_order(
 
 /// `GET /api/v1/orders/{id}`
 ///
-/// Students may only read their own orders; canteen staff and admins may read
-/// any order.
+/// Students may read orders for them; guardians may read orders they placed.
+/// Canteen staff and admins may read any order.
 #[utoipa::path(
     get,
     path = "/api/v1/orders/{id}",

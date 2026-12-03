@@ -34,6 +34,8 @@ impl fmt::Display for UserId {
 pub enum UserRole {
     /// Student ordering from the catalog.
     Student,
+    /// Responsible adult ordering for a linked student.
+    Guardian,
     /// Cafeteria staff fulfilling orders.
     Canteen,
     /// System administrator.
@@ -45,6 +47,7 @@ impl UserRole {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Student => "student",
+            Self::Guardian => "guardian",
             Self::Canteen => "canteen",
             Self::Admin => "admin",
         }
@@ -63,6 +66,7 @@ impl FromStr for UserRole {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value.trim().to_ascii_lowercase().as_str() {
             "student" => Ok(Self::Student),
+            "guardian" => Ok(Self::Guardian),
             "canteen" => Ok(Self::Canteen),
             "admin" => Ok(Self::Admin),
             other => Err(ParseRoleError {
@@ -190,7 +194,12 @@ mod tests {
 
     #[test]
     fn role_string_round_trips() {
-        for role in [UserRole::Student, UserRole::Canteen, UserRole::Admin] {
+        for role in [
+            UserRole::Student,
+            UserRole::Guardian,
+            UserRole::Canteen,
+            UserRole::Admin,
+        ] {
             assert_eq!(role.as_str().parse::<UserRole>().unwrap(), role);
         }
     }
