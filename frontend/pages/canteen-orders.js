@@ -4,7 +4,7 @@ import { escapeHtml } from '../lib/dom.js';
 import { money } from '../lib/format.js';
 import { readLocalOrders, updateLocalOrderStatus } from '../lib/orders.js';
 import { isSimulatedPayment, paymentLabel } from '../lib/payment.js';
-import { findLocalPickup, pickupCode, validPickupCode } from '../lib/pickup-lookup.js';
+import { findLocalPickup, findLocalPickupsByName, pickupCode, validPickupCode } from '../lib/pickup-lookup.js';
 
 function cardMarkup(order) {
   const simulated = isSimulatedPayment(order.payment_method);
@@ -23,6 +23,15 @@ function cardMarkup(order) {
     <button class="primary-action" type="button" data-pickup-deliver${needsPayment ? ' disabled' : ''}>Entregar pedido</button>`;
 }
 
+function matchMarkup(order) {
+  const code = pickupCode(order.pickup_code);
+  const items = (order.items ?? []).length;
+  return `<button class="pickup-match" type="button" data-pickup-select="${escapeHtml(code)}">
+    <span class="pickup-match-name">${escapeHtml(order.student_name || 'Criança')}</span>
+    <span class="pickup-match-meta">Código ${escapeHtml(code)} · ${items} ${items === 1 ? 'item' : 'itens'} · ${money(order.total || 0)}</span>
+  </button>`;
+}
+
 export function renderCanteenOrders({ onSessionExpired } = {}) {
   const local = isLocalSession();
   const expected = local ? 6 : 4;
@@ -31,9 +40,13 @@ export function renderCanteenOrders({ onSessionExpired } = {}) {
       <header class="page-heading pickup-desk-heading">
         <p class="section-kicker">BALCÃO DA CANTINA</p>
         <h1>Retirada de pedidos</h1>
-        <p>Digite o código que o aluno mostrou. Só o pedido correspondente será exibido.</p>
+        <p>Busque pelo código do pedido ou pelo nome da criança.</p>
       </header>
-      <form class="pickup-desk-form">
+      <div class="pickup-mode" role="tablist" aria-label="Forma de busca">
+        <button type="button" role="tab" aria-selected="true" data-pickup-mode="code">Código</button>
+        <button type="button" role="tab" aria-selected="false" data-pickup-mode="name">Nome da criança</button>
+      </div>
+      <form class="pickup-desk-form" data-pickup-code-form>
         <label for="staff-pickup-code">Código de retirada</label>
         <div class="pickup-desk-controls">
           <input id="staff-pickup-code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="${local ? 'A2B4C6' : 'A2B4'}" aria-describedby="staff-pickup-hint" />
@@ -41,17 +54,33 @@ export function renderCanteenOrders({ onSessionExpired } = {}) {
         </div>
         <p class="pickup-hint" id="staff-pickup-hint">A busca começa após os ${expected} caracteres.</p>
       </form>
+      <form class="pickup-desk-form" data-pickup-name-form hidden>
+        <label for="staff-pickup-name">Nome da criança</label>
+        <div class="pickup-desk-controls">
+          <input id="staff-pickup-name" type="search" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="120" placeholder="Ex.: Ana Souza" aria-describedby="staff-pickup-name-hint" />
+          <button class="primary-action" type="submit">Buscar pelo nome</button>
+        </div>
+        <p class="pickup-hint" id="staff-pickup-name-hint">Mostra apenas pedidos de crianças prontos para retirada. Digite pelo menos 2 letras.</p>
+      </form>
       <p class="pickup-desk-feedback" role="status" aria-live="polite"></p>
+      <section class="pickup-desk-matches" aria-label="Pedidos encontrados" hidden></section>
       <section class="pickup-desk-result" aria-label="Pedido localizado" hidden></section>
     </div>`, { role: 'canteen' });
 
-  const form = document.querySelector('.pickup-desk-form');
-  const input = form.querySelector('input');
+  const codeForm = document.querySelector('[data-pickup-code-form]');
+  const codeInput = codeForm.querySelector('input');
+  const nameForm = document.querySelector('[data-pickup-name-form]');
+  const nameInput = nameForm.querySelector('input');
+  const modeButtons = [...document.querySelectorAll('[data-pickup-mode]')];
   const status = document.querySelector('.pickup-desk-feedback');
+  const matches = document.querySelector('.pickup-desk-matches');
   const result = document.querySelector('.pickup-desk-result');
+  let mode = 'code';
   let activeLookup = null;
   let selected = null;
   let delivering = false;
+  let nameTimer = 0;
+  let matchOrders = new Map();
 
   function message(value, state = '') {
     status.textContent = value;
@@ -62,6 +91,28 @@ export function renderCanteenOrders({ onSessionExpired } = {}) {
     selected = null;
     result.replaceChildren();
     result.hidden = true;
+  }
+
+  function clearMatches() {
+    matchOrders = new Map();
+    matches.replaceChildren();
+    matches.hidden = true;
+  }
+
+  function setMode(next) {
+    mode = next;
+    for (const button of modeButtons) {
+      button.setAttribute('aria-selected', String(button.dataset.pickupMode === next));
+    }
+    codeForm.hidden = next !== 'code';
+    nameForm.hidden = next !== 'name';
+    activeLookup?.controller.abort();
+    activeLookup = null;
+    window.clearTimeout(nameTimer);
+    clearResult();
+    clearMatches();
+    message('');
+    (next === 'code' ? codeInput : nameInput).focus({ preventScroll: true });
   }
 
   async function request(action, body, signal = AbortSignal.timeout(8000)) {
@@ -77,20 +128,20 @@ export function renderCanteenOrders({ onSessionExpired } = {}) {
     return response.json();
   }
 
-  async function lookup(showIncomplete) {
+  async function lookupByCode(showIncomplete) {
     if (delivering) return;
-    const code = pickupCode(input.value);
-    input.value = code;
+    const code = pickupCode(codeInput.value);
+    codeInput.value = code;
     // Enter after an auto lookup does not repeat the request.
     if (activeLookup?.code === code || selected?.code === code) return;
     activeLookup?.controller.abort();
     activeLookup = null;
     clearResult();
     message('');
-    input.removeAttribute('aria-invalid');
+    codeInput.removeAttribute('aria-invalid');
     if (!validPickupCode(code, local)) {
       if (showIncomplete || code.length >= expected) {
-        input.setAttribute('aria-invalid', 'true');
+        codeInput.setAttribute('aria-invalid', 'true');
         message(`Digite o código completo de ${expected} caracteres, usando apenas letras e números.`, 'error');
       }
       return;
@@ -103,7 +154,7 @@ export function renderCanteenOrders({ onSessionExpired } = {}) {
       const order = local ? findLocalPickup(readLocalOrders(), code) : await request('lookup', { code }, AbortSignal.any([
         current.controller.signal, AbortSignal.timeout(8000),
       ]));
-      if (activeLookup !== current || !form.isConnected || pickupCode(input.value) !== code) return;
+      if (activeLookup !== current || !codeForm.isConnected || pickupCode(codeInput.value) !== code) return;
       if (order?.status !== 'ready' || pickupCode(order.pickup_code) !== code) {
         message('Nenhum pedido disponível com esse código.', 'error');
         return;
@@ -113,19 +164,96 @@ export function renderCanteenOrders({ onSessionExpired } = {}) {
       result.hidden = false;
       message('Pedido encontrado.', 'success');
     } catch (error) {
-      if (activeLookup !== current || !form.isConnected || current.controller.signal.aborted) return;
+      if (activeLookup !== current || !codeForm.isConnected || current.controller.signal.aborted) return;
       message(error.message || 'Não foi possível buscar o pedido. Tente novamente.', 'error');
     } finally {
       if (activeLookup === current) activeLookup = null;
     }
   }
 
-  form.addEventListener('submit', (event) => {
+  async function searchByName(showIncomplete) {
+    if (delivering) return;
+    const name = nameInput.value.trim();
+    clearResult();
+    clearMatches();
+    nameInput.removeAttribute('aria-invalid');
+    if (name.length < 2) {
+      message(showIncomplete ? 'Digite pelo menos 2 letras do nome da criança.' : '');
+      if (showIncomplete) nameInput.setAttribute('aria-invalid', 'true');
+      return;
+    }
+    if (activeLookup?.name === name) return;
+    activeLookup?.controller.abort();
+    const current = { name, controller: new AbortController() };
+    activeLookup = current;
+    message('Buscando criança…');
+    try {
+      const orders = local
+        ? findLocalPickupsByName(readLocalOrders(), name)
+        : (await request('search', { name }, AbortSignal.any([
+          current.controller.signal, AbortSignal.timeout(8000),
+        ])))?.items ?? [];
+      if (activeLookup !== current || !nameForm.isConnected || nameInput.value.trim() !== name) return;
+      if (!orders.length) {
+        message('Nenhum pedido de criança pronto com esse nome.', 'error');
+        return;
+      }
+      matchOrders = new Map(orders.map((order) => [pickupCode(order.pickup_code), order]));
+      matches.innerHTML = orders.map(matchMarkup).join('');
+      matches.hidden = false;
+      message(`${orders.length} ${orders.length === 1 ? 'pedido encontrado' : 'pedidos encontrados'}. Toque em um para conferir e entregar.`, 'success');
+    } catch (error) {
+      if (activeLookup !== current || !nameForm.isConnected || current.controller.signal.aborted) return;
+      message(error.message || 'Não foi possível buscar pelo nome. Tente novamente.', 'error');
+    } finally {
+      if (activeLookup === current) activeLookup = null;
+    }
+  }
+
+  function selectMatch(code) {
+    const order = matchOrders.get(code);
+    if (!order || order.status !== 'ready' || pickupCode(order.pickup_code) !== code) return;
+    selected = { code, order };
+    result.innerHTML = cardMarkup(order);
+    result.hidden = false;
+    message('Pedido selecionado. Confira os itens antes de entregar.', 'success');
+  }
+
+  function resetAfterDelivery() {
+    codeInput.value = '';
+    nameInput.value = '';
+    clearResult();
+    clearMatches();
+    window.clearTimeout(nameTimer);
+  }
+
+  for (const button of modeButtons) {
+    button.addEventListener('click', () => setMode(button.dataset.pickupMode));
+  }
+  codeForm.addEventListener('submit', (event) => {
     event.preventDefault();
-    void lookup(true);
+    void lookupByCode(true);
   });
-  input.addEventListener('input', (event) => { if (!event.isComposing) void lookup(false); });
-  input.addEventListener('compositionend', () => { void lookup(false); });
+  codeInput.addEventListener('input', (event) => { if (!event.isComposing) void lookupByCode(false); });
+  codeInput.addEventListener('compositionend', () => { void lookupByCode(false); });
+  nameForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    window.clearTimeout(nameTimer);
+    void searchByName(true);
+  });
+  nameInput.addEventListener('input', (event) => {
+    if (event.isComposing) return;
+    window.clearTimeout(nameTimer);
+    nameTimer = window.setTimeout(() => { void searchByName(false); }, 350);
+  });
+  nameInput.addEventListener('compositionend', () => {
+    window.clearTimeout(nameTimer);
+    void searchByName(false);
+  });
+  matches.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-pickup-select]');
+    if (button) selectMatch(button.dataset.pickupSelect);
+  });
   result.addEventListener('change', (event) => {
     if (event.target.matches('[data-pickup-payment]')) result.querySelector('[data-pickup-deliver]').disabled = !event.target.checked;
   });
@@ -137,7 +265,8 @@ export function renderCanteenOrders({ onSessionExpired } = {}) {
     if (verify && !verify.checked) return;
     delivering = true;
     button.disabled = true;
-    input.disabled = true;
+    codeInput.disabled = true;
+    nameInput.disabled = true;
     if (verify) verify.disabled = true;
     message('Registrando a entrega…');
     try {
@@ -145,23 +274,25 @@ export function renderCanteenOrders({ onSessionExpired } = {}) {
       const updated = local
         ? updateLocalOrderStatus(findLocalPickup(readLocalOrders(), code)?.id, 'delivered', payment_verified)
         : await request('deliver', payment_verified ? { code, payment_verified } : { code });
-      if (!form.isConnected) return;
+      if (!codeForm.isConnected) return;
       if (updated?.status !== 'delivered' || pickupCode(updated.pickup_code) !== code) {
-        throw new Error('Não foi possível confirmar a entrega. Busque o código novamente.');
+        throw new Error('Não foi possível confirmar a entrega. Busque o pedido novamente.');
       }
-      input.value = '';
-      clearResult();
-      message('Entrega registrada. Pode digitar o próximo código.', 'success');
+      resetAfterDelivery();
+      message('Entrega registrada. Pode buscar o próximo pedido.', 'success');
     } catch (error) {
-      if (!form.isConnected) return;
+      if (!codeForm.isConnected) return;
       clearResult();
-      message(error.message || 'Não foi possível registrar a entrega. Busque o código novamente.', 'error');
+      clearMatches();
+      message(error.message || 'Não foi possível registrar a entrega. Busque o pedido novamente.', 'error');
     } finally {
       delivering = false;
-      if (form.isConnected) {
-        input.disabled = false;
+      if (codeForm.isConnected) {
+        codeInput.disabled = false;
+        nameInput.disabled = false;
+        const input = mode === 'name' ? nameInput : codeInput;
         input.focus({ preventScroll: true });
-        input.select();
+        input.select?.();
       }
     }
   });

@@ -115,6 +115,63 @@ impl fmt::Display for UserStatus {
     }
 }
 
+/// Age group that changes how a student's orders are handled at the counter.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum StudentKind {
+    /// Young child: a guardian places the order and staff may look it up by name.
+    Child,
+    /// Adolescent who orders and picks up using the pickup code.
+    #[default]
+    Teen,
+}
+
+impl StudentKind {
+    /// Returns the canonical lowercase representation of the age group.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Child => "child",
+            Self::Teen => "teen",
+        }
+    }
+}
+
+impl fmt::Display for StudentKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for StudentKind {
+    type Err = ParseStudentKindError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "child" | "crianca" | "criança" => Ok(Self::Child),
+            "teen" | "adolescente" => Ok(Self::Teen),
+            other => Err(ParseStudentKindError {
+                value: other.to_string(),
+            }),
+        }
+    }
+}
+
+/// Error returned when a [`StudentKind`] cannot be parsed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParseStudentKindError {
+    value: String,
+}
+
+impl fmt::Display for ParseStudentKindError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "unknown student kind '{}'", self.value)
+    }
+}
+
+impl Error for ParseStudentKindError {}
+
 /// A registered platform user.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct User {
@@ -201,6 +258,20 @@ mod tests {
             UserRole::Admin,
         ] {
             assert_eq!(role.as_str().parse::<UserRole>().unwrap(), role);
+        }
+    }
+
+    #[test]
+    fn parses_and_round_trips_student_kinds() {
+        use super::StudentKind;
+        assert_eq!("child".parse::<StudentKind>().unwrap(), StudentKind::Child);
+        assert_eq!(
+            " Adolescente ".parse::<StudentKind>().unwrap(),
+            StudentKind::Teen
+        );
+        assert!("guardian".parse::<StudentKind>().is_err());
+        for kind in [StudentKind::Child, StudentKind::Teen] {
+            assert_eq!(kind.as_str().parse::<StudentKind>().unwrap(), kind);
         }
     }
 

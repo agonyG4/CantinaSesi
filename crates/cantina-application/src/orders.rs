@@ -10,7 +10,7 @@ use tokio::sync::Mutex;
 use cantina_core::auth::Principal;
 use cantina_core::catalog::ProductId;
 use cantina_core::orders::{Order, OrderId, OrderItem, OrderStatus, PaymentMethod, PickupCode};
-use cantina_core::users::{UserId, UserRole, UserStatus};
+use cantina_core::users::{StudentKind, UserId, UserRole, UserStatus};
 
 use crate::auth::AuthorizationService;
 use crate::error::ApplicationError;
@@ -95,6 +95,25 @@ impl From<Order> for OrderDto {
     fn from(order: Order) -> Self {
         Self::from(&order)
     }
+}
+
+/// Folds a name for accent-insensitive, spacing-insensitive matching.
+fn normalize_name(value: &str) -> String {
+    value
+        .chars()
+        .flat_map(char::to_lowercase)
+        .map(|ch| match ch {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            other => other,
+        })
+        .filter(|ch| ch.is_alphanumeric())
+        .collect()
 }
 
 /// Coordinates order use cases.
@@ -372,6 +391,55 @@ impl OrderService {
         self.authorize_pickup(principal).await?;
         let order = self.ready_order_for_code(code).await?;
         Ok(self.with_student_name(order.into()).await)
+    }
+
+    /// Finds ready orders for children whose name matches the given text.
+    ///
+    /// Young children often cannot present a pickup code, so counter staff can
+    /// search by name. Only orders from accounts marked as children are
+    /// returned, and the search never exposes closed orders.
+    pub async fn search_child_pickup(
+        &self,
+        principal: &Principal,
+        name: &str,
+    ) -> Result<Vec<OrderDto>, ApplicationError> {
+        self.authorize_pickup(principal).await?;
+        let term = normalize_name(name);
+        if term.chars().count() < 2 {
+            return Ok(Vec::new());
+        }
+        let accounts = self
+            .family_accounts
+            .as_ref()
+            .ok_or(ApplicationError::Forbidden)?;
+        let mut matches = Vec::new();
+        for order in self.orders.list_active_canteen_orders().await? {
+            if order.status() != OrderStatus::Ready {
+                continue;
+            }
+            let kind = accounts.student_kind(order.student_id()).await?;
+            if kind != Some(StudentKind::Child) {
+                continue;
+            }
+            let Some(student) = self.users.find_user_by_id(order.student_id()).await? else {
+                continue;
+            };
+            if !normalize_name(student.name()).contains(&term) {
+                continue;
+            }
+            matches.push((student.name().to_owned(), order));
+        }
+        matches.sort_by(|(left_name, left), (right_name, right)| {
+            left_name
+                .cmp(right_name)
+                .then_with(|| left.created_at().cmp(&right.created_at()))
+                .then_with(|| left.id().as_str().cmp(right.id().as_str()))
+        });
+        let mut items = Vec::with_capacity(matches.len().min(20));
+        for (_, order) in matches.into_iter().take(20) {
+            items.push(self.with_student_name(order.into()).await);
+        }
+        Ok(items)
     }
 
     pub async fn deliver_pickup(

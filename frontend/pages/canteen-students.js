@@ -4,7 +4,8 @@ import { apiErrorMessage, apiRequest, getAccessToken, getSessionUser, isLocalSes
 import { pageShell } from '../lib/app-shell.js';
 
 const endpoint = '/api/v1/admin/students';
-const studentRecord = ({ id, name, student_id, class_name }) => ({ id, name, student_id, class_name });
+const studentRecord = ({ id, name, student_id, class_name, student_kind }) => ({ id, name, student_id, class_name, student_kind });
+const kindLabel = (kind) => kind === 'child' ? 'Criança' : 'Adolescente';
 const lower = (value) => String(value ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR');
 
 function rowMarkup() {
@@ -51,7 +52,7 @@ export async function renderAdminStudents() {
     const terms = lower(search.value).trim().split(/\s+/).filter(Boolean);
     let shown = 0;
     for (const { row, record } of rows.values()) {
-      const text = [record.name, record.student_id, record.class_name].map(lower).join(' ');
+      const text = [record.name, record.student_id, record.class_name, kindLabel(record.student_kind)].map(lower).join(' ');
       row.hidden = !terms.every((term) => text.includes(term));
       if (!row.hidden) shown++;
     }
@@ -73,7 +74,7 @@ export async function renderAdminStudents() {
       const [name, studentId, className] = row.querySelector('summary').children;
       name.textContent = saved.name;
       studentId.textContent = saved.student_id;
-      className.textContent = saved.class_name || 'Sem turma';
+      className.textContent = `${saved.class_name || 'Sem turma'} · ${kindLabel(saved.student_kind)}`;
       form.elements.student_id.value = saved.student_id;
       form.elements.class_name.value = saved.class_name || '';
     }

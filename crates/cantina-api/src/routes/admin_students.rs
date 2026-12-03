@@ -22,6 +22,7 @@ pub(crate) struct EnrollmentRow {
     name: String,
     student_id: String,
     class_name: Option<String>,
+    student_kind: String,
 }
 
 impl From<StudentEnrollment> for EnrollmentRow {
@@ -31,6 +32,7 @@ impl From<StudentEnrollment> for EnrollmentRow {
             name: item.name,
             student_id: item.student_id,
             class_name: item.class_name,
+            student_kind: item.student_kind.as_str().to_owned(),
         }
     }
 }

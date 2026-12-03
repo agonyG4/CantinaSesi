@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use cantina_core::auth::Principal;
-use cantina_core::users::{User, UserId, UserRole, UserStatus};
+use cantina_core::users::{StudentKind, User, UserId, UserRole, UserStatus};
 use secrecy::{ExposeSecret, SecretString};
 
 use crate::auth::normalize_email;
@@ -29,6 +29,7 @@ pub struct StudentEnrollment {
     pub name: String,
     pub student_id: String,
     pub class_name: Option<String>,
+    pub student_kind: StudentKind,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -52,8 +53,11 @@ pub trait StudentRegistrationRepository: Send + Sync {
         &self,
         student: User,
         student_id: String,
+        student_kind: StudentKind,
         password_hash: StoredPasswordHash,
     ) -> Result<(), RegistrationError>;
+
+    async fn student_kind(&self, student: &UserId) -> Result<Option<StudentKind>, RepositoryError>;
 
     async fn save_guardian_invite(
         &self,
@@ -109,6 +113,7 @@ pub struct RegisterStudent {
     pub name: String,
     pub email: String,
     pub student_id: String,
+    pub student_kind: StudentKind,
     pub password: SecretString,
 }
 
@@ -282,7 +287,7 @@ impl RegistrationService {
         );
         let dto = UserDto::from(user.clone());
         self.accounts
-            .register_student(user, student_id, password_hash)
+            .register_student(user, student_id, command.student_kind, password_hash)
             .await?;
         Ok(dto)
     }

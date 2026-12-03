@@ -9,7 +9,7 @@ use cantina_application::registration::{
     EnrollmentError, LinkedStudent, RegistrationError, StudentEnrollment,
     StudentRegistrationRepository,
 };
-use cantina_core::users::{User, UserId, UserRole, UserStatus};
+use cantina_core::users::{StudentKind, User, UserId, UserRole, UserStatus};
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +23,8 @@ struct Account {
     child_id: Option<UserId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     class_name: Option<String>,
+    #[serde(default)]
+    student_kind: StudentKind,
     #[serde(serialize_with = "serialize_hash")]
     password_hash: SecretString,
 }
@@ -90,6 +92,7 @@ impl StudentRegistrationRepository for StudentAccounts {
         &self,
         user: User,
         student_id: String,
+        student_kind: StudentKind,
         password_hash: StoredPasswordHash,
     ) -> Result<(), RegistrationError> {
         let mut accounts = self.accounts.lock()?;
@@ -107,10 +110,20 @@ impl StudentRegistrationRepository for StudentAccounts {
             student_id,
             child_id: None,
             class_name: None,
+            student_kind,
             password_hash: SecretString::from(password_hash.as_phc()),
         };
         self.accounts.put(&mut accounts, key, account)?;
         Ok(())
+    }
+
+    async fn student_kind(&self, student: &UserId) -> Result<Option<StudentKind>, RepositoryError> {
+        Ok(self
+            .accounts
+            .lock()?
+            .get(student.as_str())
+            .filter(|account| account.user.role() == UserRole::Student)
+            .map(|account| account.student_kind))
     }
 
     async fn save_guardian_invite(
@@ -193,6 +206,7 @@ impl StudentRegistrationRepository for StudentAccounts {
                 student_id,
                 child_id: Some(child_id),
                 class_name: None,
+                student_kind: StudentKind::default(),
                 password_hash: SecretString::from(password_hash.as_phc()),
             },
         )?;
@@ -287,6 +301,7 @@ fn enrollment(account: &Account) -> StudentEnrollment {
         name: account.user.name().to_owned(),
         student_id: account.student_id.clone(),
         class_name: account.class_name.clone(),
+        student_kind: account.student_kind,
     }
 }
 
@@ -314,7 +329,7 @@ mod tests {
         let child = user("child-test", UserRole::Student);
         let student_id = "SCHOOL-TEST";
         accounts
-            .register_student(child.clone(), student_id.into(), hash())
+            .register_student(child.clone(), student_id.into(), StudentKind::Child, hash())
             .await
             .unwrap();
         accounts
@@ -363,7 +378,7 @@ mod tests {
         let guardian = user("guardian-persist", UserRole::Guardian);
         let student_id = "SCHOOL-TEST";
         accounts
-            .register_student(child.clone(), student_id.into(), hash())
+            .register_student(child.clone(), student_id.into(), StudentKind::Child, hash())
             .await
             .unwrap();
         accounts

@@ -29,13 +29,13 @@ export async function loadGuardianChild() {
 }
 
 // Envia apenas as credenciais da nova conta; nunca reutiliza a sessão aberta.
-export function registerAccount({ name, email, password, studentId, inviteCode, guardian }) {
+export function registerAccount({ name, email, password, studentId, studentKind, inviteCode, guardian }) {
   return fetch(guardian ? '/api/v1/auth/register-guardian' : '/api/v1/auth/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       name, email, password, student_id: studentId,
-      ...(guardian ? { invite_code: inviteCode } : {}),
+      ...(guardian ? { invite_code: inviteCode } : { student_kind: studentKind || 'teen' }),
     }),
   });
 }

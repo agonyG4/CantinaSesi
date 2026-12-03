@@ -232,6 +232,14 @@ token is held in memory only and never persisted by the CLI.
   os pedidos que ela própria fez. O aluno também vê esses pedidos. A API não
   aceita escolher outro aluno com base em um parâmetro do pedido.
 
+### Faixa etária do aluno
+
+`POST /api/v1/auth/register` aceita `student_kind` opcional:
+
+- `"child"`: criança. O responsável faz o pedido e o balcão pode localizar o
+  pedido pelo nome da criança em `POST /api/v1/canteen/pickup/search`.
+- `"teen"` (padrão quando omitido): adolescente. A retirada usa o código.
+
 ### Matrícula e turma
 
 A conta comum pode preencher sua matrícula no cadastro inicial, mas não altera

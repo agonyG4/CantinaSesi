@@ -3110,7 +3110,7 @@ body.modal-open {
   line-height: 1.5;
 }
 
-.pickup-desk-form, .pickup-desk-result {
+.pickup-desk-form, .pickup-desk-result, .pickup-desk-matches {
   display: grid;
   gap: 12px;
   min-width: 0;
@@ -3120,7 +3120,82 @@ body.modal-open {
   background: var(--surface);
 }
 
-.pickup-desk-result[hidden], .pickup-desk-feedback:empty { display: none; }
+.pickup-desk-result[hidden], .pickup-desk-form[hidden],
+.pickup-desk-matches[hidden], .pickup-desk-feedback:empty { display: none; }
+
+.pickup-mode {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--canvas);
+}
+
+.pickup-mode button {
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: calc(var(--radius-md) - 4px);
+  background: transparent;
+  color: var(--ink-soft);
+  font: inherit;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.pickup-mode button[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgb(32 32 36 / 12%);
+}
+
+.pickup-mode button:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 1px;
+}
+
+.pickup-desk-matches {
+  gap: 8px;
+}
+
+.pickup-match {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pickup-match:hover, .pickup-match:focus-visible {
+  border-color: var(--red);
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.pickup-match-name {
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.pickup-match-meta {
+  color: var(--muted);
+  font-size: .82rem;
+}
+
+.pickup-desk-form[data-pickup-name-form] .pickup-desk-controls input {
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: normal;
+}
 
 .pickup-desk-form > label {
   font-size: .85rem;

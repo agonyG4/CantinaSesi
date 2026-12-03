@@ -32,7 +32,7 @@ use cantina_application::registration::{
 };
 use cantina_application::users::UserDto;
 use cantina_core::auth::Principal;
-use cantina_core::users::UserRole;
+use cantina_core::users::{StudentKind, UserRole};
 
 use crate::error::{ApiError, ErrorResponse, extract_request_id_from_parts};
 use crate::state::AppState;
@@ -53,6 +53,10 @@ pub struct RegisterRequest {
     name: String,
     email: String,
     student_id: String,
+    /// `child` for young children looked up by name at pickup, `teen` otherwise.
+    #[serde(default)]
+    #[schema(value_type = String, example = "teen")]
+    student_kind: StudentKind,
     #[schema(value_type = String)]
     password: SecretString,
 }
@@ -82,6 +86,7 @@ pub(crate) async fn register(
             name: payload.name,
             email: payload.email,
             student_id: payload.student_id,
+            student_kind: payload.student_kind,
             password: payload.password,
         })
         .await

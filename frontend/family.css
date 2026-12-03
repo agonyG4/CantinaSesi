@@ -31,12 +31,34 @@
   font-weight: 700;
 }
 
+.family-role-choice[hidden],
+.family-role-choice [hidden],
+.family-help[hidden] {
+  display: none;
+}
+
 .modal-form .family-role-choice input {
   flex: none;
-  width: auto;
+  width: 1.15rem;
+  height: 1.15rem;
   min-height: 0;
   margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
   accent-color: #a62724;
+}
+
+.modal-form .family-role-choice input:focus-visible {
+  outline: 2px solid #a62724;
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+.family-student-kind {
+  margin-top: .15rem;
 }
 
 .family-invite-fields, .family-invite-result {

@@ -34,6 +34,9 @@ test('guardian signup sends the enrollment and invitation without reusing a sess
   assert.equal(calls[0].payload.student_id, 'MAT-TESTE');
   assert.equal(calls[1].path, '/api/v1/auth/register');
   assert.equal('invite_code' in calls[1].payload, false);
+  assert.equal(calls[1].payload.student_kind, 'teen');
+  await registerAccount({ ...details, guardian: false, studentKind: 'child' });
+  assert.equal(calls[2].payload.student_kind, 'child');
 });
 
 test('authenticated family lookups require valid server responses', async (t) => {

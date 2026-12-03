@@ -2119,7 +2119,8 @@ async fn guardian_invite_is_private_bound_to_enrollment_and_single_use() {
         "/api/v1/auth/register",
         serde_json::json!({
             "name": "Aluno de Teste", "email": "family-child@example.test",
-            "student_id": "TESTE-FAMILIA", "password": "FamilyTest!2026",
+            "student_id": "TESTE-FAMILIA", "student_kind": "child",
+            "password": "FamilyTest!2026",
         }),
     )
     .await;
@@ -2248,6 +2249,23 @@ async fn guardian_invite_is_private_bound_to_enrollment_and_single_use() {
     assert!(board["items"].as_array().unwrap().iter().any(|entry| {
         entry["id"] == guardian_order["id"] && entry["student_name"] == "Aluno de Teste"
     }));
+
+    let (status, _, found) = authed_request(
+        &app,
+        "POST",
+        "/api/v1/canteen/pickup/search",
+        &cantina,
+        Some(serde_json::json!({"name": "aluno de teste"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        found["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["id"] == guardian_order["id"])
+    );
 }
 
 #[tokio::test]
@@ -2291,7 +2309,8 @@ async fn only_admin_lists_and_edits_student_enrollment_and_class() {
     assert_eq!(
         updated.2,
         serde_json::json!({
-            "id": id, "name":"Aluno de Teste", "student_id":"NEW-TEST", "class_name":"3º DS"
+            "id": id, "name":"Aluno de Teste", "student_id":"NEW-TEST",
+            "class_name":"3º DS", "student_kind":"teen"
         })
     );
     let listed = authenticated_get(&app, "/api/v1/admin/students", &admin).await;
@@ -2462,5 +2481,75 @@ async fn counter_can_only_look_up_and_deliver_an_order_by_exact_code() {
         .await
         .0,
         StatusCode::TOO_MANY_REQUESTS
+    );
+}
+
+#[tokio::test]
+async fn counter_finds_ready_child_orders_by_name_but_not_teen_orders() {
+    let app = router().await;
+    let register_child = post(
+        &app,
+        "/api/v1/auth/register",
+        serde_json::json!({
+            "name": "Ana Clara Teste", "email": "child-search@example.test",
+            "student_id": "CHILD-SEARCH", "student_kind": "child",
+            "password": "ChildTest!2026",
+        }),
+    )
+    .await;
+    assert_eq!(register_child.0, StatusCode::CREATED);
+    let child = token_for(&app, "child-search@example.test", "ChildTest!2026").await;
+    let child_order = create_student_order(&app, &child).await;
+
+    let register_teen = post(
+        &app,
+        "/api/v1/auth/register",
+        serde_json::json!({
+            "name": "Ana Clara Adolescente", "email": "teen-search@example.test",
+            "student_id": "TEEN-SEARCH", "password": "TeenTest!2026",
+        }),
+    )
+    .await;
+    assert_eq!(register_teen.0, StatusCode::CREATED);
+    let teen = token_for(&app, "teen-search@example.test", "TeenTest!2026").await;
+    let teen_order = create_student_order(&app, &teen).await;
+
+    let counter = canteen_token(&app).await;
+    let search = "/api/v1/canteen/pickup/search";
+    let (status, headers, found) = authed_request(
+        &app,
+        "POST",
+        search,
+        &counter,
+        Some(serde_json::json!({"name": "clara"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["cache-control"], "no-store");
+    let items = found["items"].as_array().unwrap();
+    assert!(items.iter().any(|order| order["id"] == child_order["id"]));
+    assert!(items.iter().all(|order| order["id"] != teen_order["id"]));
+
+    let (_, _, short) = authed_request(
+        &app,
+        "POST",
+        search,
+        &counter,
+        Some(serde_json::json!({"name": "a"})),
+    )
+    .await;
+    assert!(short["items"].as_array().unwrap().is_empty());
+
+    assert_eq!(
+        authed_request(
+            &app,
+            "POST",
+            search,
+            &child,
+            Some(serde_json::json!({"name": "clara"}))
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
     );
 }

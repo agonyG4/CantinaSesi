@@ -135,6 +135,17 @@ pub(crate) struct PickupDeliveryRequest {
     payment_verified: bool,
 }
 
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct PickupNameSearchRequest {
+    /// Full or partial name of the child.
+    name: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct PickupSearchResponse {
+    items: Vec<OrderResponse>,
+}
+
 #[utoipa::path(
     post, path = "/api/v1/canteen/pickup/lookup", tag = "canteen",
     security(("auth_bearer" = [])), request_body = PickupLookupRequest,
@@ -161,6 +172,37 @@ pub(crate) async fn pickup_lookup(
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(OrderResponse::from(order)),
+    )
+        .into_response())
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/canteen/pickup/search", tag = "canteen",
+    security(("auth_bearer" = [])), request_body = PickupNameSearchRequest,
+    responses(
+        (status = 200, description = "Ready child orders matching the name", body = PickupSearchResponse),
+        (status = 403, description = "Staff only", body = ErrorResponse),
+        (status = 429, description = "Lookup rate limit", body = ErrorResponse),
+    ),
+)]
+pub(crate) async fn pickup_search(
+    State(state): State<AppState>,
+    RequestId(request_id): RequestId,
+    AuthenticatedSession(context): AuthenticatedSession,
+    payload: Result<Json<PickupNameSearchRequest>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    let Json(payload) = payload
+        .map_err(|_| ApiError::invalid_request_body().with_request_id(request_id.clone()))?;
+    let orders = state
+        .orders
+        .search_child_pickup(&context.principal, &payload.name)
+        .await
+        .map_err(|error| ApiError::from(error).with_request_id(request_id))?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(PickupSearchResponse {
+            items: orders.into_iter().map(OrderResponse::from).collect(),
+        }),
     )
         .into_response())
 }
@@ -200,6 +242,7 @@ pub(crate) async fn pickup_deliver(
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/pickup/lookup", post(pickup_lookup))
+        .route("/pickup/search", post(pickup_search))
         .route("/pickup/deliver", post(pickup_deliver))
         .route("/orders", get(list_orders))
         .route("/orders/{id}/status", patch(update_status))

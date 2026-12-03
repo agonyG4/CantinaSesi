@@ -187,13 +187,17 @@ Canteen staff use the same login with the `cantina@example.com` demo account
 
 ## Retirada no balcão
 
-O painel recebe um código exato e não carrega listas, nomes ou outros códigos.
+O painel aceita o código exato do pedido ou o nome de uma criança.
 
 - `POST /api/v1/canteen/pickup/lookup`: recebe `{"code":"WQ86"}` e retorna
   somente o pedido pronto correspondente. Não pesquisa nomes nem devolve resultados parciais.
-- `POST /api/v1/canteen/pickup/deliver`: recebe o mesmo código e registra a
-  entrega. Envie `payment_verified: true` somente após conferir um recebimento real.
-  Pix de apresentação não registra recebimento.
-- Ambos exigem sessão de cantina ou administrador. Código inexistente, duplicado
+- `POST /api/v1/canteen/pickup/search`: recebe `{"name":"Ana"}` e retorna até 20
+  pedidos prontos de alunos marcados como **criança** cujo nome contenha o texto
+  (sem diferenciar maiúsculas ou acentos). Pedidos de adolescentes não aparecem
+  nessa busca.
+- `POST /api/v1/canteen/pickup/deliver`: recebe o código do pedido escolhido e
+  registra a entrega. Envie `payment_verified: true` somente após conferir um
+  recebimento real. Pix de apresentação não registra recebimento.
+- Todos exigem sessão de cantina ou administrador. Código inexistente, duplicado
   ou de pedido encerrado retorna `404`; tentativas têm limite por conta.
 - A listagem e as operações por ID da CLI ficam restritas à administração.

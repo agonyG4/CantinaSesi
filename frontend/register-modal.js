@@ -17,6 +17,12 @@ const registerModalMarkup = `
           <label for="register-role-student"><input id="register-role-student" name="accountRole" type="radio" value="student" checked /> Aluno</label>
           <label for="register-role-guardian"><input id="register-role-guardian" name="accountRole" type="radio" value="guardian" /> Responsável</label>
         </fieldset>
+        <fieldset class="family-role-choice family-student-kind" data-student-kind>
+          <legend>Faixa etária do aluno</legend>
+          <label for="register-kind-child"><input id="register-kind-child" name="studentKind" type="radio" value="child" /> Criança</label>
+          <label for="register-kind-teen"><input id="register-kind-teen" name="studentKind" type="radio" value="teen" checked /> Adolescente</label>
+        </fieldset>
+        <p class="family-help" data-student-kind-help>Crianças são chamadas pelo nome na retirada; o responsável faz o pedido. Adolescentes retiram com o código.</p>
         <label for="register-name">Nome completo</label>
         <input id="register-name" name="name" type="text" autocomplete="name" placeholder="Digite seu nome completo" required />
         <div class="modal-row">
@@ -57,6 +63,11 @@ const registerModal = createModal({ name: 'register', markup: registerModalMarku
 function syncAccountRole(form) {
   const guardian = form.elements.accountRole.value === 'guardian';
   form.querySelector('[data-guardian-register]').hidden = !guardian;
+  const kindField = form.querySelector('[data-student-kind]');
+  const kindHelp = form.querySelector('[data-student-kind-help]');
+  kindField.hidden = guardian;
+  kindHelp.hidden = guardian;
+  for (const input of kindField.querySelectorAll('input')) input.disabled = guardian;
   form.querySelector('[data-student-number-label]').textContent = guardian ? 'Matrícula do aluno' : 'Matrícula';
   form.elements.studentId.placeholder = guardian ? 'Matrícula do aluno' : 'Sua matrícula';
   form.elements.inviteCode.disabled = !guardian;
@@ -135,6 +146,7 @@ export function initRegisterModal() {
       const guardian = form.elements.accountRole.value === 'guardian';
       const response = await registerAccount({
         name, email, studentId, password: password.value, guardian,
+        studentKind: form.elements.studentKind.value || 'teen',
         inviteCode: form.elements.inviteCode.value.trim(),
       });
       if (!response.ok) {
