@@ -40,6 +40,7 @@ pub fn build_state(repositories: InMemoryRepositories, config: &Config) -> AppSt
         accounts: repositories.students.clone(),
         passwords: passwords.clone(),
         ids: ids.clone(),
+        tokens: tokens.clone(),
     });
 
     let auth = AuthService::new(
@@ -58,14 +59,17 @@ pub fn build_state(repositories: InMemoryRepositories, config: &Config) -> AppSt
             repositories.categories.clone(),
             ids.clone(),
         )),
-        Arc::new(OrderService::new(
-            repositories.orders.clone(),
-            repositories.products.clone(),
-            repositories.users.clone(),
-            ids,
-            pickup_codes,
-            clock,
-        )),
+        Arc::new(
+            OrderService::new(
+                repositories.orders.clone(),
+                repositories.products.clone(),
+                repositories.users.clone(),
+                ids,
+                pickup_codes,
+                clock,
+            )
+            .with_family_accounts(repositories.students.clone()),
+        ),
         Arc::new(auth),
         registration,
     )

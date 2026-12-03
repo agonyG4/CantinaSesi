@@ -5,13 +5,13 @@ export const paymentOptions = [
   ['canteen', 'Na cantina', 'Pague no balcão ao retirar seu pedido.'],
   ['pix', 'Pix Copia e Cola', 'Cole o código no aplicativo do seu banco.'],
   ['pix_qr', 'QR Code Pix', 'Escaneie o código pelo aplicativo do seu banco.'],
-  ['pix_demo', 'Chave Pix de teste', 'Copie uma chave fictícia, sem fazer pagamento.'],
+  ['pix_demo', 'Chave Pix de teste', 'Experimente copiar uma chave que não pode ser paga.'],
   ['pix_qr_demo', 'QR Code Pix de teste', 'Escaneie com a câmera. Não é um código de pagamento.'],
 ];
 
 export const demoPix = Object.freeze({
   simulated: true,
-  key: 'CANTINA-SESI:CHAVE-PIX-FICTICIA',
+  key: 'SIMULAÇÃO — NÃO PAGÁVEL',
 });
 
 export function isSimulatedPayment(method) {
@@ -31,16 +31,20 @@ export function paymentLabel(method) {
 export function paymentInstructions(order, pix) {
   if (isSimulatedPayment(order.payment_method)) {
     const qr = order.payment_method === 'pix_qr_demo'
-      ? '<img class="payment-qr" width="184" height="184" src="/assets/pix-simulacao.png" alt="QR Code de demonstração que não permite pagamento" />'
+      ? `<figure class="payment-demo-qr">
+          <img class="payment-qr" width="184" height="184" src="/assets/pix-simulacao.png" alt="QR Code que contém apenas um aviso de simulação" />
+          <figcaption>Escaneie com a câmera para ler o aviso. Não use o app do banco.</figcaption>
+        </figure>`
       : '';
-    return `<section class="payment-instructions" aria-label="Pix de simulação">
+    return `<section class="payment-instructions payment-instructions--demo" aria-label="Pix de simulação" data-pix-demo>
+      <p class="payment-demo-badge">MODO SIMULAÇÃO</p>
       <h3>${paymentLabel(order.payment_method)}</h3>
-      <p><strong>Simulação. Não faça transferência.</strong> O valor exibido (${money(order.total)}) é só para teste.</p>
+      <p><strong>Não faça transferência.</strong> Total do pedido de teste: ${money(order.total)}.</p>
       ${qr}
-      <label>Chave Pix fictícia
-        <textarea readonly rows="2" spellcheck="false" data-pix-code>${demoPix.key}</textarea>
+      <label>Chave de teste (não pagável)
+        <textarea readonly rows="2" spellcheck="false" translate="no" data-pix-code>${escapeHtml(demoPix.key)}</textarea>
       </label>
-      <button class="small-red-button" type="button" data-copy-pix>Copiar chave fictícia</button>
+      <button class="small-red-button" type="button" data-copy-pix>Copiar chave de teste</button>
       <p class="payment-notice" role="status"></p>
     </section>`;
   }
@@ -66,15 +70,19 @@ export function bindPixCopy(container) {
   container.querySelector('[data-copy-pix]')?.addEventListener('click', async () => {
     const code = container.querySelector('[data-pix-code]');
     const status = container.querySelector('.payment-instructions [role="status"]');
-    const copiedMessage = code.value === demoPix.key ? 'Chave fictícia copiada.' : 'Código Pix copiado.';
+    const isDemo = Boolean(code.closest('[data-pix-demo]'));
+    const copiedMessage = isDemo ? 'Chave de teste copiada. Não é pagável.' : 'Código Pix copiado.';
     try {
       await navigator.clipboard.writeText(code.value);
       status.textContent = copiedMessage;
     } catch {
       code.focus();
       code.select();
-      const copied = document.execCommand('copy');
-      status.textContent = copied ? copiedMessage : 'Código selecionado. Copie pelo menu do navegador.';
+      let copied = false;
+      try { copied = document.execCommand?.('copy') ?? false; } catch { /* Use the selection. */ }
+      status.textContent = copied ? copiedMessage : isDemo
+        ? 'Chave de teste selecionada. Copie pelo menu do navegador.'
+        : 'Código selecionado. Copie pelo menu do navegador.';
     }
   });
 }

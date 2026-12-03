@@ -195,6 +195,8 @@ impl PaymentMethod {
 pub struct Order {
     id: OrderId,
     student_id: UserId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    guardian_id: Option<UserId>,
     items: Vec<OrderItem>,
     status: OrderStatus,
     pickup_code: PickupCode,
@@ -227,6 +229,7 @@ impl Order {
         Ok(Self {
             id,
             student_id,
+            guardian_id: None,
             items,
             status: OrderStatus::Pending,
             pickup_code,
@@ -270,7 +273,18 @@ impl Order {
         &self.id
     }
 
-    /// Returns the student who placed the order.
+    /// Records which authorized guardian submitted the order, if applicable.
+    pub fn with_guardian(mut self, guardian_id: Option<UserId>) -> Self {
+        self.guardian_id = guardian_id;
+        self
+    }
+
+    /// Returns the guardian who placed the order, if any.
+    pub fn guardian_id(&self) -> Option<&UserId> {
+        self.guardian_id.as_ref()
+    }
+
+    /// Returns the student who will receive the order.
     pub fn student_id(&self) -> &UserId {
         &self.student_id
     }

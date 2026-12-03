@@ -1,5 +1,6 @@
 import { apiErrorMessage, authenticateLocalUser, isCanteenUser, saveActiveUser, setAccessToken } from './api.js';
 import { createModal } from './modal.js';
+import { isOrderingAccount } from './lib/family-account.js';
 
 const loginModalMarkup = `
   <div class="modal" data-modal="login" hidden>
@@ -29,14 +30,14 @@ const loginModalMarkup = `
 
 const loginModal = createModal({ name: 'login', markup: loginModalMarkup, focus: '#login-email' });
 
-export function openLoginModal({ admin = false, student = false } = {}) {
+export function openLoginModal({ admin = false, customer = false } = {}) {
   const modal = loginModal.element;
   const form = modal.querySelector('[data-login-form]');
-  form.dataset.access = admin ? 'admin' : student ? 'student' : 'standard';
-  modal.querySelector('#login-title').textContent = admin ? 'Entrar como administrador' : student ? 'Entrar como aluno' : 'Entre na sua conta';
+  form.dataset.access = admin ? 'admin' : customer ? 'customer' : 'standard';
+  modal.querySelector('#login-title').textContent = admin ? 'Entrar como administrador' : customer ? 'Entrar como aluno ou responsável' : 'Entre na sua conta';
   modal.querySelector('#login-description').textContent = admin
     ? 'Use a conta de administração da cantina para acessar pedidos e cardápio.'
-    : student ? 'Use uma conta de aluno para enviar o pedido. Seu carrinho fica salvo.'
+    : customer ? 'Use sua conta de aluno ou responsável para enviar o pedido. Seu carrinho fica salvo.'
       : 'Acompanhe seus pedidos e monte seu lanche com antecedência.';
   modal.querySelector('.modal-footer').hidden = admin;
   form.elements.password.value = '';
@@ -86,7 +87,7 @@ export function initLoginModal({ onRegister } = {}) {
     if (!form?.matches('[data-login-form]')) return;
     event.preventDefault();
     const admin = form.dataset.access === 'admin';
-    const student = form.dataset.access === 'student';
+    const customer = form.dataset.access === 'customer';
     const email = form.elements.email.value.trim();
     const password = form.elements.password.value;
     const submit = form.querySelector('.modal-submit');
@@ -103,12 +104,12 @@ export function initLoginModal({ onRegister } = {}) {
         });
         if (response.ok) {
           const payload = await response.json();
-          if ((admin && payload.user?.role !== 'admin') || (student && payload.user?.role !== 'student')) {
+          if ((admin && payload.user?.role !== 'admin') || (customer && !isOrderingAccount(payload.user?.role))) {
             fetch('/api/v1/auth/logout', {
               method: 'POST',
               headers: { Authorization: `Bearer ${payload.access_token}` },
             }).catch(() => {});
-            setStatus(form, admin ? 'Este acesso exige uma conta de administrador.' : 'Use uma conta de aluno para fazer um pedido.', 'error');
+            setStatus(form, admin ? 'Este acesso exige uma conta de administrador.' : 'Use uma conta de aluno ou responsável para fazer um pedido.', 'error');
             return;
           }
           setAccessToken(payload.access_token);
@@ -126,7 +127,8 @@ export function initLoginModal({ onRegister } = {}) {
       if (admin) throw apiFailure;
       const localUser = await authenticateLocalUser(email, password);
       if (!localUser) throw apiFailure;
-      if (student && localUser.role !== 'student') throw new Error('Use uma conta de aluno para fazer um pedido.');
+      if (localUser.role === 'guardian') throw apiFailure;
+      if (customer && localUser.role !== 'student') throw new Error('Use uma conta de aluno ou responsável para fazer um pedido.');
       setAccessToken(`local:${localUser.id}`);
       saveActiveUser(localUser);
       finishLogin(form, localUser, `Bem-vindo, ${localUser.name}!`);

@@ -27,7 +27,9 @@ use utoipa::ToSchema;
 
 use cantina_application::auth::AuthenticatedSession as AppSession;
 use cantina_application::auth::{AuthenticateUserCommand, AuthenticationResult};
-use cantina_application::registration::{RegisterStudent, RegistrationError};
+use cantina_application::registration::{
+    GUARDIAN_INVITE_TTL, RegisterGuardian, RegisterStudent, RegistrationError,
+};
 use cantina_application::users::UserDto;
 use cantina_core::auth::Principal;
 use cantina_core::users::UserRole;
@@ -95,7 +97,10 @@ pub(crate) async fn register(
                     "STUDENT_EXISTS",
                     "O e-mail ou a matrícula já está em uso.",
                 ),
-                RegistrationError::PasswordProcessing | RegistrationError::Storage(_) => {
+                RegistrationError::InvalidLink
+                | RegistrationError::InvitationProcessing
+                | RegistrationError::PasswordProcessing
+                | RegistrationError::Storage(_) => {
                     tracing::error!(%error, "student registration failed");
                     (
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -107,6 +112,163 @@ pub(crate) async fn register(
             ApiError::response_error(status, code, message).with_request_id(request_id)
         })?;
     Ok((StatusCode::CREATED, Json(user.into())))
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct RegisterGuardianRequest {
+    name: String,
+    email: String,
+    student_id: String,
+    #[schema(value_type = String)]
+    password: SecretString,
+    #[schema(value_type = String)]
+    invite_code: SecretString,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct GuardianInviteResponse {
+    code: String,
+    expires_in_seconds: u64,
+}
+
+#[derive(Serialize, ToSchema)]
+pub(crate) struct GuardianChildResponse {
+    name: String,
+    student_id: String,
+}
+
+fn guardian_error(error: RegistrationError, request_id: Option<String>) -> ApiError {
+    let (status, code, message) = match error {
+        RegistrationError::InvalidDetails => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "INVALID_REGISTRATION",
+            "Revise os dados do cadastro.",
+        ),
+        RegistrationError::Duplicate => (
+            StatusCode::CONFLICT,
+            "ACCOUNT_EXISTS",
+            "O e-mail já está em uso.",
+        ),
+        RegistrationError::InvalidLink => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "INVALID_GUARDIAN_LINK",
+            "Confira a matrícula e o código de vínculo. O código pode ter expirado.",
+        ),
+        internal => {
+            tracing::error!(%internal, "guardian account operation failed");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "INTERNAL_ERROR",
+                "Não foi possível concluir o vínculo.",
+            )
+        }
+    };
+    ApiError::response_error(status, code, message).with_request_id(request_id)
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/auth/guardian-invite", tag = "auth",
+    security(("auth_bearer" = [])),
+    responses(
+        (status = 200, description = "Single-use invite", body = GuardianInviteResponse),
+        (status = 401, description = "Authentication required", body = ErrorResponse),
+        (status = 403, description = "Student account required", body = ErrorResponse),
+        (status = 422, description = "Registered enrollment required", body = ErrorResponse),
+    ),
+)]
+pub(crate) async fn guardian_invite(
+    State(state): State<AppState>,
+    RequestId(request_id): RequestId,
+    AuthenticatedSession(context): AuthenticatedSession,
+) -> Result<Response, ApiError> {
+    require_any_role(&context.principal, &[UserRole::Student])
+        .map_err(|error| error.with_request_id(request_id.clone()))?;
+    let code = state
+        .registration
+        .issue_guardian_invite(&context.principal)
+        .await
+        .map_err(|error| {
+            if matches!(error, RegistrationError::InvalidLink) {
+                return ApiError::response_error(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "STUDENT_ENROLLMENT_REQUIRED",
+                    "O vínculo exige uma conta de aluno cadastrada com matrícula.",
+                )
+                .with_request_id(request_id);
+            }
+            guardian_error(error, request_id)
+        })?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(GuardianInviteResponse {
+            code: code.expose_secret().to_string(),
+            expires_in_seconds: GUARDIAN_INVITE_TTL.as_secs(),
+        }),
+    )
+        .into_response())
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/auth/register-guardian", tag = "auth",
+    request_body = RegisterGuardianRequest,
+    responses(
+        (status = 201, description = "Guardian account created", body = UserResponse),
+        (status = 400, description = "Invalid request body", body = ErrorResponse),
+        (status = 409, description = "E-mail already registered", body = ErrorResponse),
+        (status = 422, description = "Invalid enrollment, invite or details", body = ErrorResponse),
+    ),
+)]
+pub(crate) async fn register_guardian(
+    State(state): State<AppState>,
+    RequestId(request_id): RequestId,
+    payload: Result<Json<RegisterGuardianRequest>, JsonRejection>,
+) -> Result<(StatusCode, Json<UserResponse>), ApiError> {
+    let Json(payload) = payload
+        .map_err(|_| ApiError::invalid_request_body().with_request_id(request_id.clone()))?;
+    let user = state
+        .registration
+        .register_guardian(RegisterGuardian {
+            name: payload.name,
+            email: payload.email,
+            student_id: payload.student_id,
+            password: payload.password,
+            invite_code: payload.invite_code,
+        })
+        .await
+        .map_err(|error| guardian_error(error, request_id))?;
+    Ok((StatusCode::CREATED, Json(user.into())))
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/auth/guardian-child", tag = "auth",
+    security(("auth_bearer" = [])),
+    responses(
+        (status = 200, description = "Linked student", body = GuardianChildResponse),
+        (status = 401, description = "Authentication required", body = ErrorResponse),
+        (status = 403, description = "Guardian account required", body = ErrorResponse),
+        (status = 422, description = "No active link", body = ErrorResponse),
+    ),
+)]
+pub(crate) async fn guardian_child(
+    State(state): State<AppState>,
+    RequestId(request_id): RequestId,
+    AuthenticatedSession(context): AuthenticatedSession,
+) -> Result<Response, ApiError> {
+    require_any_role(&context.principal, &[UserRole::Guardian])
+        .map_err(|error| error.with_request_id(request_id.clone()))?;
+    let (child, student_id) = state
+        .registration
+        .guardian_child(&context.principal)
+        .await
+        .map_err(|error| guardian_error(error, request_id))?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(GuardianChildResponse {
+            name: child.name,
+            student_id,
+        }),
+    )
+        .into_response())
 }
 
 /// Successful authentication payload returned by login and refresh.
@@ -374,6 +536,9 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/login", post(login))
         .route("/register", post(register))
+        .route("/register-guardian", post(register_guardian))
+        .route("/guardian-invite", post(guardian_invite))
+        .route("/guardian-child", get(guardian_child))
         .route("/refresh", post(refresh))
         .route("/logout", post(logout))
         .route("/me", get(me))

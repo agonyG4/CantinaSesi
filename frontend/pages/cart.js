@@ -7,12 +7,15 @@ import { clearCart, saveCart, bindAddButtons } from '../lib/cart.js';
 import { readCart } from '../lib/cart-storage.js';
 import { loadProducts } from '../lib/catalog.js';
 import { money } from '../lib/format.js';
+import { loadGuardianChild } from '../lib/family-account.js';
 import { createLocalOrder, saveCurrentOrder } from '../lib/orders.js';
 import { bindPixCopy, checkoutPaymentOptions, isSimulatedPayment, paymentInstructions, paymentOptions } from '../lib/payment.js';
 import { loadStorefront } from '../lib/storefront.js';
 import { openLoginModal } from '../login-modal.js';
 
 export async function renderCart() {
+  const guardian = getSessionUser()?.role === 'guardian';
+  const sessionToken = getAccessToken();
   pageShell('cart', `
     <section class="page-heading"><h1>Seu carrinho</h1><p>Revise os itens antes de enviar o pedido.</p></section>
     <section class="cart-layout">
@@ -20,6 +23,11 @@ export async function renderCart() {
       <aside class="order-summary">
         <h2>Resumo do pedido</h2>
         <div class="summary-total"><span>Total</span><strong id="cart-total">R$ 0,00</strong></div>
+        ${guardian ? `<section class="family-panel family-checkout" aria-label="Aluno do pedido">
+          <span class="family-eyebrow">Retirada pelo aluno</span>
+          <p id="checkout-for-student" role="status">Consultando o aluno vinculado…</p>
+          <button class="refresh-order" id="checkout-retry-link" type="button" hidden>Tentar de novo</button>
+        </section>` : ''}
         <fieldset class="checkout-methods" id="checkout-methods" disabled>
           <legend>Forma de pagamento</legend>
           ${paymentOptions.map(([id, label, description]) => `
@@ -31,7 +39,7 @@ export async function renderCart() {
         </fieldset>
         <button class="primary-action" id="confirm-order" type="button" disabled>Enviar pedido</button>
         <p class="form-feedback" id="cart-feedback" role="status"></p>
-        <button class="small-red-button" id="checkout-student-login" type="button" hidden>Entrar como aluno</button>
+        <button class="small-red-button" id="checkout-student-login" type="button" hidden>Entrar como aluno ou responsável</button>
         <div id="checkout-payment-result"></div>
         <a class="refresh-order" id="track-submitted-order" href="/meus-pedidos" hidden>Acompanhar pedido</a>
       </aside>
@@ -46,7 +54,11 @@ export async function renderCart() {
   const feedback = document.querySelector('#cart-feedback');
   const result = document.querySelector('#checkout-payment-result');
   const studentLogin = document.querySelector('#checkout-student-login');
-  studentLogin.addEventListener('click', () => openLoginModal({ student: true }));
+  studentLogin.addEventListener('click', () => openLoginModal({ customer: true }));
+  const guardianStatus = document.querySelector('#checkout-for-student');
+  const retryGuardian = document.querySelector('#checkout-retry-link');
+  let linkedChild;
+  let checkingChild = false;
   const trackLink = document.querySelector('#track-submitted-order');
   const pixStatus = document.querySelector('#checkout-pix-status');
   const [products, storefront] = await Promise.all([loadProducts(), loadStorefront()]);
@@ -106,29 +118,53 @@ export async function renderCart() {
   function refresh() {
     render();
     renderSuggestions();
-    confirmButton.disabled = submitting || !readCart().length;
+    confirmButton.disabled = submitting || !readCart().length || (guardian && !linkedChild);
     paymentFields.disabled = confirmButton.disabled;
   }
 
-  function showStudentLogin(message) {
+  function showCustomerLogin(message) {
     feedback.textContent = message;
     feedback.dataset.state = 'error';
     studentLogin.hidden = false;
   }
 
+  async function checkGuardianLink() {
+    if (!guardian || checkingChild || !guardianStatus?.isConnected || getAccessToken() !== sessionToken) return;
+    checkingChild = true;
+    guardianStatus.textContent = 'Consultando o aluno vinculado…';
+    retryGuardian.hidden = true;
+    try {
+      if (isLocalSession()) throw new Error('A conta de responsável precisa acessar o servidor da cantina.');
+      const child = await loadGuardianChild();
+      if (!guardianStatus.isConnected || getAccessToken() !== sessionToken) return;
+      linkedChild = child;
+      guardianStatus.textContent = `Pedido para ${child.name}. O aluno também poderá acompanhar pela conta dele.`;
+    } catch (error) {
+      if (!guardianStatus.isConnected) return;
+      linkedChild = undefined;
+      guardianStatus.textContent = error.message;
+      retryGuardian.hidden = getAccessToken() !== sessionToken || isLocalSession();
+    } finally {
+      checkingChild = false;
+      if (guardianStatus.isConnected) refresh();
+    }
+  }
+
+  retryGuardian?.addEventListener('click', checkGuardianLink);
   confirmButton.addEventListener('click', async () => {
     if (submitting) return;
     const cart = pricedCart();
     if (!cart.length) { feedback.textContent = 'Adicione pelo menos um item ao carrinho.'; feedback.dataset.state = 'error'; return; }
     if (!getAccessToken()) {
-      showStudentLogin('Entre como aluno para enviar o pedido à cantina.');
-      openLoginModal({ student: true });
+      showCustomerLogin('Entre como aluno ou responsável para enviar o pedido à cantina.');
+      openLoginModal({ customer: true });
       return;
     }
     if (isCanteenUser(getSessionUser())) {
-      showStudentLogin('A conta da cantina gerencia pedidos. Entre como aluno para fazer um pedido. Seu carrinho fica salvo.');
+      showCustomerLogin('A conta da cantina gerencia pedidos. Entre como aluno ou responsável para fazer um pedido. Seu carrinho fica salvo.');
       return;
     }
+    if (guardian && (!linkedChild || isLocalSession() || getAccessToken() !== sessionToken)) return;
     studentLogin.hidden = true;
 
     syncPaymentOptions();
@@ -159,11 +195,17 @@ export async function renderCart() {
           if (error?.code === 'ACCOUNT_INACTIVE') {
             throw new Error('Sua conta está inativa. Fale com a cantina para reativá-la.');
           }
-          showStudentLogin('Esta sessão não pode enviar pedidos. Entre novamente com uma conta de aluno.');
+          if (guardian) {
+            linkedChild = undefined;
+            guardianStatus.textContent = 'O vínculo não está disponível. Confira a conta do aluno e tente novamente.';
+            retryGuardian.hidden = false;
+            return;
+          }
+          showCustomerLogin('Esta sessão não pode enviar pedidos. Entre novamente com uma conta de aluno ou responsável.');
           return;
         }
         if (response.status === 401) {
-          showStudentLogin('Sua sessão expirou. Entre novamente para enviar o pedido.');
+          showCustomerLogin('Sua sessão expirou. Entre novamente para enviar o pedido.');
           return;
         }
         if (!response.ok) throw new Error(await apiErrorMessage(response, 'Não foi possível enviar o pedido.'));
@@ -175,7 +217,7 @@ export async function renderCart() {
       feedback.dataset.state = 'success';
       feedback.textContent = isLocalSession()
         ? `Pedido de demonstração salvo neste navegador. Código ${order.pickup_code}.`
-        : `Pedido enviado para a cantina. Código de retirada ${order.pickup_code}.`;
+        : `Pedido ${guardian ? `de ${linkedChild.name} ` : ''}enviado para a cantina. Código de retirada ${order.pickup_code}.`;
       if (paymentMethod !== 'canteen' && order.payment_method !== paymentMethod) {
         feedback.textContent += isSimulatedPayment(paymentMethod)
           ? ' A simulação Pix não foi registrada.'
@@ -189,7 +231,7 @@ export async function renderCart() {
       feedback.textContent = error.message || 'Não foi possível enviar o pedido.';
     } finally {
       submitting = false;
-      confirmButton.disabled = !readCart().length;
+      confirmButton.disabled = !readCart().length || (guardian && !linkedChild);
       paymentFields.disabled = confirmButton.disabled;
       itemsNode.inert = false;
       suggestionRow.inert = false;
@@ -197,4 +239,5 @@ export async function renderCart() {
   });
 
   refresh();
+  if (guardian) checkGuardianLink();
 }

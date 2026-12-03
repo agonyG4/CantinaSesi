@@ -1,9 +1,14 @@
-//! Student accounts and their password hashes share one snapshot.
+//! Student and guardian accounts and their password hashes share one snapshot.
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use cantina_application::ports::{RepositoryError, StoredPasswordHash};
-use cantina_application::registration::{RegistrationError, StudentRegistrationRepository};
-use cantina_core::users::{User, UserId};
+use cantina_application::registration::{
+    LinkedStudent, RegistrationError, StudentRegistrationRepository,
+};
+use cantina_core::users::{User, UserId, UserRole, UserStatus};
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +18,8 @@ use super::snapshot::{DataDirectory, Snapshot};
 struct Account {
     user: User,
     student_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    child_id: Option<UserId>,
     #[serde(serialize_with = "serialize_hash")]
     password_hash: SecretString,
 }
@@ -25,15 +32,23 @@ fn serialize_hash<S: serde::Serializer>(
     serializer.serialize_str(hash.expose_secret())
 }
 
+struct GuardianInvite {
+    child_id: UserId,
+    expires_at: Instant,
+}
+
 #[derive(Default)]
 pub struct StudentAccounts {
     accounts: Snapshot<Account>,
+    // Pending invites are intentionally ephemeral, hashed and single-use.
+    invites: Mutex<HashMap<String, GuardianInvite>>,
 }
 
 impl StudentAccounts {
     pub(super) fn load(directory: &DataDirectory) -> Result<Self, RepositoryError> {
         Ok(Self {
             accounts: directory.load("students.json", &Snapshot::default())?,
+            invites: Mutex::default(),
         })
     }
 
@@ -77,7 +92,8 @@ impl StudentRegistrationRepository for StudentAccounts {
         let mut accounts = self.accounts.lock()?;
         if accounts.contains_key(user.id().as_str())
             || accounts.values().any(|account| {
-                account.student_id == student_id || account.user.email() == user.email()
+                (account.child_id.is_none() && account.student_id == student_id)
+                    || account.user.email() == user.email()
             })
         {
             return Err(RegistrationError::Duplicate);
@@ -86,9 +102,219 @@ impl StudentRegistrationRepository for StudentAccounts {
         let account = Account {
             user,
             student_id,
+            child_id: None,
             password_hash: SecretString::from(password_hash.as_phc()),
         };
         self.accounts.put(&mut accounts, key, account)?;
         Ok(())
+    }
+
+    async fn save_guardian_invite(
+        &self,
+        student: &UserId,
+        fingerprint: String,
+        ttl: Duration,
+    ) -> Result<(), RegistrationError> {
+        // Keep a single lock order whenever both stores are needed.
+        let mut invites = super::lock_store(&self.invites)?;
+        let accounts = self.accounts.lock()?;
+        let known_student = accounts.get(student.as_str()).is_some_and(|account| {
+            account.user.role() == UserRole::Student && account.user.status() == UserStatus::Active
+        });
+        if !known_student {
+            return Err(RegistrationError::InvalidLink);
+        }
+        let now = Instant::now();
+        invites.retain(|_, invite| invite.expires_at > now && &invite.child_id != student);
+        invites.insert(
+            fingerprint,
+            GuardianInvite {
+                child_id: student.clone(),
+                expires_at: now + ttl,
+            },
+        );
+        Ok(())
+    }
+
+    async fn register_guardian(
+        &self,
+        user: User,
+        student_id: String,
+        fingerprint: String,
+        password_hash: StoredPasswordHash,
+    ) -> Result<(), RegistrationError> {
+        let mut invites = super::lock_store(&self.invites)?;
+        let mut accounts = self.accounts.lock()?;
+        let now = Instant::now();
+        invites.retain(|_, invite| invite.expires_at > now);
+        let invite = invites
+            .get(&fingerprint)
+            .ok_or(RegistrationError::InvalidLink)?;
+        let child = accounts
+            .get(invite.child_id.as_str())
+            .filter(|account| {
+                account.student_id == student_id
+                    && account.user.role() == UserRole::Student
+                    && account.user.status() == UserStatus::Active
+            })
+            .ok_or(RegistrationError::InvalidLink)?;
+        if accounts.contains_key(user.id().as_str())
+            || accounts
+                .values()
+                .any(|account| account.user.email() == user.email())
+        {
+            return Err(RegistrationError::Duplicate);
+        }
+        let child_id = child.user.id().clone();
+        let key = user.id().to_string();
+        self.accounts.put(
+            &mut accounts,
+            key,
+            Account {
+                user,
+                student_id,
+                child_id: Some(child_id),
+                password_hash: SecretString::from(password_hash.as_phc()),
+            },
+        )?;
+        invites.remove(&fingerprint);
+        Ok(())
+    }
+
+    async fn linked_student(
+        &self,
+        guardian: &UserId,
+    ) -> Result<Option<LinkedStudent>, RepositoryError> {
+        let accounts = self.accounts.lock()?;
+        Ok(accounts
+            .get(guardian.as_str())
+            .filter(|account| {
+                account.user.role() == UserRole::Guardian
+                    && account.user.status() == UserStatus::Active
+            })
+            .and_then(|account| {
+                let id = account.child_id.as_ref()?;
+                let child = accounts.get(id.as_str())?;
+                if child.user.role() != UserRole::Student
+                    || child.user.status() != UserStatus::Active
+                {
+                    return None;
+                }
+                Some(LinkedStudent {
+                    user_id: id.clone(),
+                    student_id: child.student_id.clone(),
+                })
+            }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user(id: &str, role: UserRole) -> User {
+        User::new(
+            UserId::new(id),
+            "Conta de teste",
+            format!("{id}@example.test"),
+            role,
+            UserStatus::Active,
+        )
+    }
+
+    fn hash() -> StoredPasswordHash {
+        StoredPasswordHash::new(SecretString::from("test hash, not used for login"))
+    }
+
+    #[tokio::test]
+    async fn invites_expire_and_only_one_guardian_can_redeem_each_invite() {
+        let accounts = StudentAccounts::default();
+        let child = user("child-test", UserRole::Student);
+        let student_id = "SCHOOL-TEST";
+        accounts
+            .register_student(child.clone(), student_id.into(), hash())
+            .await
+            .unwrap();
+        accounts
+            .save_guardian_invite(child.id(), "expired".into(), Duration::ZERO)
+            .await
+            .unwrap();
+        assert!(matches!(
+            accounts
+                .register_guardian(
+                    user("guardian-expired", UserRole::Guardian),
+                    student_id.into(),
+                    "expired".into(),
+                    hash()
+                )
+                .await,
+            Err(RegistrationError::InvalidLink)
+        ));
+        accounts
+            .save_guardian_invite(child.id(), "one-use".into(), Duration::from_secs(60))
+            .await
+            .unwrap();
+        let (a, b) = tokio::join!(
+            accounts.register_guardian(
+                user("guardian-a", UserRole::Guardian),
+                student_id.into(),
+                "one-use".into(),
+                hash()
+            ),
+            accounts.register_guardian(
+                user("guardian-b", UserRole::Guardian),
+                student_id.into(),
+                "one-use".into(),
+                hash()
+            ),
+        );
+        assert_ne!(a.is_ok(), b.is_ok());
+        assert!(matches!(a.and(b), Err(RegistrationError::InvalidLink)));
+    }
+
+    #[tokio::test]
+    async fn guardian_link_reopens_but_pending_invites_do_not() {
+        let tmp = tempfile::tempdir().unwrap();
+        let directory = DataDirectory::open(tmp.path().to_path_buf()).unwrap();
+        let accounts = StudentAccounts::load(&directory).unwrap();
+        let child = user("child-persist", UserRole::Student);
+        let guardian = user("guardian-persist", UserRole::Guardian);
+        let student_id = "SCHOOL-TEST";
+        accounts
+            .register_student(child.clone(), student_id.into(), hash())
+            .await
+            .unwrap();
+        accounts
+            .save_guardian_invite(child.id(), "used".into(), Duration::from_secs(60))
+            .await
+            .unwrap();
+        accounts
+            .register_guardian(guardian.clone(), student_id.into(), "used".into(), hash())
+            .await
+            .unwrap();
+        accounts
+            .save_guardian_invite(child.id(), "unused".into(), Duration::from_secs(60))
+            .await
+            .unwrap();
+        drop(accounts);
+        let reopened = StudentAccounts::load(&directory).unwrap();
+        let link = reopened
+            .linked_student(guardian.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&link.user_id, child.id());
+        assert_eq!(link.student_id, student_id);
+        assert!(matches!(
+            reopened
+                .register_guardian(
+                    user("guardian-extra", UserRole::Guardian),
+                    student_id.into(),
+                    "unused".into(),
+                    hash()
+                )
+                .await,
+            Err(RegistrationError::InvalidLink)
+        ));
     }
 }

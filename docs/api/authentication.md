@@ -217,3 +217,17 @@ cargo run -p cantina-cli -- auth me
 
 `auth me` renders an `ID NAME EMAIL ROLE STATUS` table in human format. The
 token is held in memory only and never persisted by the CLI.
+
+### Conta de responsável
+
+- `POST /api/v1/auth/guardian-invite`, com sessão de aluno cadastrado com
+  matrícula, emite um código de uso único válido por 15 minutos. Emitir outro
+  invalida o anterior. O código autoriza o vínculo: não compartilhe em público.
+- `POST /api/v1/auth/register-guardian` aceita `name`, `email`, `password`,
+  `student_id` (matrícula) e `invite_code`. A matrícula deve pertencer à conta
+  que emitiu o código. O login normal retorna a função `guardian`.
+- `GET /api/v1/auth/guardian-child`, exclusivo da conta de responsável,
+  informa `name` e `student_id` do aluno vinculado.
+- Uma conta de responsável faz pedidos para um aluno vinculado e vê apenas
+  os pedidos que ela própria fez. O aluno também vê esses pedidos. A API não
+  aceita escolher outro aluno com base em um parâmetro do pedido.

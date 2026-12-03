@@ -4,6 +4,7 @@ import { escapeHtml } from '../lib/dom.js';
 import { money } from '../lib/format.js';
 import { orderStatusLabels, readLocalOrders, updateLocalOrderStatus } from '../lib/orders.js';
 import { isSimulatedPayment, paymentLabel } from '../lib/payment.js';
+import { canDeliverPickup, matchesPickup, pickupCode, pickupName, validPickupName } from '../lib/pickup-lookup.js';
 
 const stages = [
   ['active', 'Ativos'],
@@ -23,7 +24,6 @@ const nextActions = {
 
 const isClosed = (order) => order.status === 'delivered' || order.status === 'cancelled';
 const canCancel = (order) => order.status === 'pending' || order.status === 'confirmed';
-const pickupCode = (value) => String(value ?? '').replace(/\s/g, '').toUpperCase();
 const studentName = (order) => order.student_name || order.student_email || order.student_id || 'Aluno';
 const createdAt = (order) => order.created_at_ms ?? Date.parse(order.savedAt);
 const closedAt = (order) => order.closed_at_ms || Date.parse(order.updatedAt) || createdAt(order);
@@ -78,11 +78,20 @@ function boardMarkup() {
       </button>`).join('')}
     </nav>
     <section class="board-pickup" aria-labelledby="pickup-title" hidden>
-      <div><h2 id="pickup-title">Retirada no balcão</h2><p>Digite o código mostrado pelo aluno para ver o pedido.</p></div>
+      <div class="board-pickup-intro">
+        <span class="board-pickup-kicker">ATENDIMENTO NO BALCÃO</span>
+        <h2 id="pickup-title">Retirada de pedidos</h2>
+        <p id="board-pickup-help">Use o código. Se o aluno não tiver o código em mãos, procure pelo nome.</p>
+      </div>
       <form class="board-pickup-form">
-        <label for="board-pickup-code">Código de retirada</label>
+        <fieldset class="board-pickup-modes">
+          <legend>Buscar por</legend>
+          <label><input type="radio" name="pickup-mode" value="code" checked /> Código</label>
+          <label><input type="radio" name="pickup-mode" value="name" /> Nome do aluno</label>
+        </fieldset>
+        <label for="board-pickup-code" data-pickup-label>Código de retirada</label>
         <div class="board-pickup-controls">
-          <input id="board-pickup-code" type="search" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="Ex.: X8T4" />
+          <input id="board-pickup-code" type="search" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="Ex.: X8T4" aria-describedby="board-pickup-help" />
           <button class="board-button board-button--primary" type="submit">Buscar pedido</button>
           <button class="board-button board-button--secondary" type="button" data-clear-pickup hidden>Limpar</button>
         </div>
@@ -108,18 +117,18 @@ function boardMarkup() {
     </dialog>`;
 }
 
-function orderCard(order, stage, code) {
+function orderCard(order, stage, search, offline) {
   const action = nextActions[order.status];
-  const canDeliver = stage === 'ready' && code && code === pickupCode(order.pickup_code);
+  const canDeliver = canDeliverPickup(order, stage, search, offline);
   let actionMarkup = '';
   if (action) {
     const [target, text] = action;
     if (target === 'delivered' && !canDeliver) {
-      actionMarkup = '<button class="board-button board-button--secondary" type="button" data-focus-pickup>Digitar código para entregar</button>';
+      actionMarkup = '<button class="board-button board-button--secondary" type="button" data-focus-pickup>Localizar para entregar</button>';
     } else {
       const checkPix = target === 'confirmed' && !order.payment_verified && ['pix', 'pix_qr'].includes(order.payment_method);
       actionMarkup = `<button class="board-button board-button--primary" type="button" data-order-action="${target}">
-        ${checkPix ? 'Conferir Pix' : text}</button>`;
+        ${checkPix ? 'Conferir Pix' : target === 'delivered' && search?.mode === 'name' ? 'Conferir entrega' : text}</button>`;
     }
   }
   return `
@@ -177,6 +186,7 @@ export function renderCanteenOrders({ initialStage = 'active', onSessionExpired 
   const lookup = document.querySelector('.board-pickup-form');
   const codeInput = document.querySelector('#board-pickup-code');
   const clearCode = document.querySelector('[data-clear-pickup]');
+  const modeLabel = lookup.querySelector('[data-pickup-label]');
   const refreshButton = document.querySelector('[data-refresh-board]');
   const syncState = document.querySelector('#board-sync-state');
   const listTitle = document.querySelector('#board-list-title');
@@ -190,7 +200,9 @@ export function renderCanteenOrders({ initialStage = 'active', onSessionExpired 
   const errors = new Map();
   let orders = new Map();
   let stage = initialStage;
-  let code = '';
+  let mode = 'code';
+  let search = null;
+  let invalidName = false;
   let refreshVersion = 0;
   let synced = false;
   let offline = false;
@@ -209,8 +221,9 @@ export function renderCanteenOrders({ initialStage = 'active', onSessionExpired 
     }
     pickup.hidden = stage !== 'ready';
     clearCode.hidden = !codeInput.value;
-    const lookingUp = stage === 'ready' && code;
-    const visible = lookingUp ? all.filter((order) => pickupCode(order.pickup_code) === code)
+    const lookingUp = stage === 'ready' && search;
+    const visible = stage === 'ready' && invalidName ? []
+      : lookingUp ? all.filter((order) => matchesPickup(order, search))
       : stage === 'active' ? active : stage === 'closed' ? closed : active.filter((order) => order.status === stage);
     const sorted = visible.sort((left, right) => isClosed(left) && isClosed(right)
       ? (closedAt(right) || 0) - (closedAt(left) || 0)
@@ -218,15 +231,27 @@ export function renderCanteenOrders({ initialStage = 'active', onSessionExpired 
     listTitle.textContent = lookingUp ? 'Resultado da busca' : stage === 'ready'
       ? 'Prontos para retirada' : stages.find(([key]) => key === stage)[1];
     listCount.textContent = `${sorted.length} ${sorted.length === 1 ? 'pedido' : 'pedidos'}`;
-    const note = lookingUp && sorted.length > 1
-      ? 'Mais de um pedido usa esse código. Confira o nome do aluno antes de entregar.'
-      : lookingUp && synced && !sorted.length && !offline ? `Nenhum pedido com o código ${code}.` : '';
+    let note = '';
+    if (stage === 'ready' && invalidName) {
+      note = 'Digite pelo menos três caracteres do nome do aluno.';
+    } else if (lookingUp && offline) {
+      note = search.mode === 'name'
+        ? 'A busca mostra a última fila carregada. Atualize a fila antes de entregar pelo nome.'
+        : 'A busca mostra a última fila carregada. Confira a conexão para registrar a entrega.';
+    } else if (lookingUp && synced && !sorted.length) {
+      note = search.mode === 'name' ? 'Nenhum pedido pronto para esse nome.' : `Nenhum pedido com o código ${search.value}.`;
+    } else if (lookingUp && sorted.length > 1) {
+      note = search.mode === 'name'
+        ? 'Há mais de um pedido para esse nome. Confira o aluno e os itens antes de escolher.'
+        : 'Mais de um pedido usa esse código. Confira o nome do aluno antes de entregar.';
+    } else if (lookingUp && search.mode === 'name' && sorted.length) {
+      note = 'Confira a identidade do aluno e os itens antes de registrar a entrega.';
+    }
     if (lookupNote.textContent !== note) lookupNote.textContent = note;
     lookupNote.hidden = !note;
     empty.hidden = sorted.length > 0 || Boolean(note);
     empty.textContent = !synced ? (offline ? 'Fila indisponível. Tente atualizar.' : 'Carregando pedidos…')
-      : offline && lookingUp ? 'A busca está usando a última fila salva. Atualize a conexão para confirmar.'
-        : lookingUp ? `Nenhum pedido com o código ${code}.` : emptyStage[stage];
+      : emptyStage[stage];
 
     const focused = document.activeElement;
     const focusedCard = focused?.closest('.board-order');
@@ -238,7 +263,7 @@ export function renderCanteenOrders({ initialStage = 'active', onSessionExpired 
     }
     let cursor = board.firstElementChild;
     for (const order of sorted) {
-      const key = JSON.stringify([order, stage, code]);
+      const key = JSON.stringify([order, stage, search, offline]);
       let entry = cards.get(order.id);
       if (!entry) {
         const node = document.createElement('article');
@@ -250,7 +275,7 @@ export function renderCanteenOrders({ initialStage = 'active', onSessionExpired 
       const { node } = entry;
       if (key !== entry.key) {
         node.dataset.status = order.status;
-        node.innerHTML = orderCard(order, stage, code);
+        node.innerHTML = orderCard(order, stage, search, offline);
         entry.key = key;
       }
       if (node !== cursor) board.insertBefore(node, cursor);
@@ -277,10 +302,16 @@ export function renderCanteenOrders({ initialStage = 'active', onSessionExpired 
     }
   }
 
+  function clearLookup() {
+    search = null;
+    invalidName = false;
+    codeInput.value = '';
+    codeInput.removeAttribute('aria-invalid');
+  }
+
   function selectStage(next) {
     stage = next;
-    code = '';
-    codeInput.value = '';
+    clearLookup();
     feedback.textContent = '';
     render();
     if (stage === 'ready') codeInput.focus();
@@ -320,19 +351,33 @@ export function renderCanteenOrders({ initialStage = 'active', onSessionExpired 
     const filter = event.target.closest('[data-stage]');
     if (filter) selectStage(filter.dataset.stage);
   });
+  lookup.addEventListener('change', (event) => {
+    if (event.target.name !== 'pickup-mode') return;
+    mode = event.target.value;
+    clearLookup();
+    const byName = mode === 'name';
+    modeLabel.textContent = byName ? 'Nome do aluno' : 'Código de retirada';
+    codeInput.placeholder = byName ? 'Digite nome ou sobrenome' : 'Ex.: X8T4';
+    codeInput.maxLength = byName ? 160 : 24;
+    codeInput.autocapitalize = byName ? 'words' : 'characters';
+    codeInput.dataset.mode = mode;
+    render();
+  });
   lookup.addEventListener('submit', (event) => {
     event.preventDefault();
-    code = pickupCode(codeInput.value);
-    codeInput.value = code;
+    const value = mode === 'name' ? pickupName(codeInput.value) : pickupCode(codeInput.value);
+    invalidName = mode === 'name' && Boolean(codeInput.value.trim()) && !validPickupName(value);
+    if (invalidName) codeInput.setAttribute('aria-invalid', 'true');
+    if (mode === 'code') codeInput.value = value;
+    search = value && !invalidName ? { mode, value } : null;
     render();
-    if (code) void refresh();
+    if (search) void refresh();
   });
   codeInput.addEventListener('input', () => {
-    clearCode.hidden = !codeInput.value;
-    if (code && code !== pickupCode(codeInput.value)) {
-      code = '';
-      render();
-    }
+    search = null;
+    invalidName = false;
+    codeInput.removeAttribute('aria-invalid');
+    render();
   });
   clearCode.addEventListener('click', () => selectStage('ready'));
   refreshButton.addEventListener('click', refresh);
@@ -345,25 +390,35 @@ export function renderCanteenOrders({ initialStage = 'active', onSessionExpired 
     const target = button.dataset.orderAction;
     const cancelled = target === 'cancelled';
     if (cancelled ? !canCancel(order) : nextActions[order.status]?.[0] !== target) return;
-    if (target === 'delivered' && (stage !== 'ready' || !code || code !== pickupCode(order.pickup_code))) return;
+    if (target === 'delivered' && !canDeliverPickup(order, stage, search, offline)) return;
+    const namePickup = target === 'delivered' && search?.mode === 'name';
     const verifyPayment = !isSimulatedPayment(order.payment_method)
       && !order.payment_verified && (target === 'delivered'
       || (target === 'confirmed' && ['pix', 'pix_qr'].includes(order.payment_method)));
-    if (cancelled || verifyPayment) {
+    if (cancelled || verifyPayment || namePickup) {
       const heading = `${studentName(order)} · código ${order.pickup_code || '—'}`;
       const accepted = await confirmAction(dialog, cancelled ? {
         title: 'Cancelar pedido?',
         text: `${heading}. O aluno verá o cancelamento no acompanhamento.`,
         label: 'Cancelar pedido',
+      } : namePickup ? {
+        title: 'Confirmar retirada por nome?',
+        text: `${heading}. Confira a identidade do aluno e os itens do pedido antes de entregar.${
+          verifyPayment ? ` Confirme também o recebimento de ${money(order.total || 0)} por ${paymentLabel(order.payment_method)}.` : ''
+        }`,
+        label: verifyPayment ? 'Confirmar pagamento e entrega' : 'Confirmar identificação e entrega',
       } : {
         title: 'Conferir recebimento',
         text: `${heading}. Confirme somente após conferir o recebimento de ${money(order.total || 0)} por ${paymentLabel(order.payment_method)}.`,
         label: target === 'delivered' ? 'Registrar pagamento e entrega' : 'Registrar pagamento e confirmar',
       });
       if (!accepted || !board.isConnected) return;
-      if (orders.get(order.id)?.status !== order.status) {
+      const current = orders.get(order.id);
+      if (current?.status !== order.status || (namePickup && !canDeliverPickup(current, stage, search, offline))) {
         feedback.dataset.state = 'error';
-        feedback.textContent = 'O status mudou enquanto você conferia o pedido. Confira a etapa atual.';
+        feedback.textContent = offline
+          ? 'A fila perdeu a conexão. Atualize antes de registrar a entrega.'
+          : 'A fila mudou enquanto você conferia o pedido. Confira a etapa atual.';
         return;
       }
     }
@@ -381,7 +436,7 @@ export function renderCanteenOrders({ initialStage = 'active', onSessionExpired 
       orders.set(order.id, updated);
       const message = cancelled ? 'Pedido cancelado' : nextActions[order.status][2];
       feedback.textContent = `${message}. Código ${order.pickup_code || '—'}.`;
-      if (target === 'delivered' && stage === 'ready' && code === pickupCode(order.pickup_code)) {
+      if (target === 'delivered' && stage === 'ready' && search?.mode === 'code' && search.value === pickupCode(order.pickup_code)) {
         codeInput.focus({ preventScroll: true });
         codeInput.select();
       }

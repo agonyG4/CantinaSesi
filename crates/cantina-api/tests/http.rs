@@ -82,6 +82,7 @@ async fn failing_router() -> axum::Router<()> {
             cantina_infrastructure::security::passwords::Argon2PasswordService::new(),
         ),
         ids: ids.clone(),
+        tokens: Arc::new(cantina_infrastructure::security::tokens::OsRngSessionTokenService),
     });
     let auth = AuthService::new(
         repositories.users.clone(),
@@ -2107,4 +2108,120 @@ async fn product_photo_replacement_is_staff_only_and_publicly_readable() {
             .as_ref(),
         jpeg
     );
+}
+
+#[tokio::test]
+async fn guardian_invite_is_private_bound_to_enrollment_and_single_use() {
+    let app = router().await;
+    let register_child = post(
+        &app,
+        "/api/v1/auth/register",
+        serde_json::json!({
+            "name": "Aluno de Teste", "email": "family-child@example.test",
+            "student_id": "TESTE-FAMILIA", "password": "FamilyTest!2026",
+        }),
+    )
+    .await;
+    assert_eq!(register_child.0, StatusCode::CREATED);
+    let child_id = register_child.2["id"].as_str().unwrap();
+    let child = token_for(&app, "family-child@example.test", "FamilyTest!2026").await;
+    let other_child = student_token(&app).await;
+    let cantina = canteen_token(&app).await;
+    let path = "/api/v1/auth/guardian-invite";
+    assert_eq!(
+        authed_request(&app, "POST", path, "", None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        authed_request(&app, "POST", path, &cantina, None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let first = authed_request(&app, "POST", path, &child, None).await;
+    assert_eq!(first.0, StatusCode::OK);
+    assert_eq!(first.1["cache-control"], "no-store");
+    assert_eq!(first.2["expires_in_seconds"], 900);
+    let current = authed_request(&app, "POST", path, &child, None).await;
+    let code = current.2["code"].as_str().unwrap();
+
+    let request = |email: &str, matricula: &str, invite: &str| {
+        serde_json::json!({
+            "name": "Responsável de Teste", "email": email, "student_id": matricula,
+            "invite_code": invite, "password": "FamilyTest!2026",
+        })
+    };
+    let register = "/api/v1/auth/register-guardian";
+    let email = "family-guardian@example.test";
+    assert_eq!(
+        post(&app, register, request(email, "ERRADA", code)).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        post(
+            &app,
+            register,
+            request(email, "TESTE-FAMILIA", first.2["code"].as_str().unwrap())
+        )
+        .await
+        .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let registered = post(&app, register, request(email, "teste-familia", code)).await;
+    assert_eq!(registered.0, StatusCode::CREATED);
+    assert_eq!(registered.2["role"], "guardian");
+    assert_eq!(
+        post(
+            &app,
+            register,
+            request("replay@example.test", "TESTE-FAMILIA", code)
+        )
+        .await
+        .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let guardian = token_for(&app, email, "FamilyTest!2026").await;
+    let linked = "/api/v1/auth/guardian-child";
+    assert_eq!(
+        authenticated_get(&app, linked, &other_child).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, headers, linked_child) = authenticated_get(&app, linked, &guardian).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["cache-control"], "no-store");
+    assert_eq!(
+        linked_child,
+        serde_json::json!({"name":"Aluno de Teste", "student_id":"TESTE-FAMILIA"})
+    );
+
+    let own_order = create_student_order(&app, &child).await;
+    let guardian_order = create_student_order(&app, &guardian).await;
+    assert_eq!(guardian_order["student_id"], child_id);
+    let own_path = format!("/api/v1/orders/{}", own_order["id"].as_str().unwrap());
+    let guardian_path = format!("/api/v1/orders/{}", guardian_order["id"].as_str().unwrap());
+    assert_eq!(
+        authenticated_get(&app, &own_path, &guardian).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        authenticated_get(&app, &guardian_path, &other_child)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        authenticated_get(&app, &guardian_path, &guardian).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        authenticated_get(&app, &guardian_path, &child).await.0,
+        StatusCode::OK
+    );
+    let history = authenticated_get(&app, "/api/v1/orders", &guardian).await.2;
+    assert_eq!(history["items"].as_array().unwrap().len(), 1);
+    assert_eq!(history["items"][0]["id"], guardian_order["id"]);
+    let board = authenticated_get(&app, "/api/v1/canteen/orders", &cantina)
+        .await
+        .2;
+    assert!(board["items"].as_array().unwrap().iter().any(|entry| {
+        entry["id"] == guardian_order["id"] && entry["student_name"] == "Aluno de Teste"
+    }));
 }

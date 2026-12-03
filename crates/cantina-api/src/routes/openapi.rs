@@ -6,7 +6,10 @@
 use axum::Json;
 use utoipa::OpenApi;
 
-use super::auth::{AuthenticationResponse, LoginRequest, RegisterRequest, UserResponse};
+use super::auth::{
+    AuthenticationResponse, GuardianChildResponse, GuardianInviteResponse, LoginRequest,
+    RegisterGuardianRequest, RegisterRequest, UserResponse,
+};
 use super::canteen::{CanteenOrderListResponse, UpdateOrderStatusRequest};
 use super::categories::{
     CategoryListResponse, CategoryResponse, CreateCategoryRequest, UpdateCategoryRequest,
@@ -35,6 +38,9 @@ use crate::error::{ErrorBody, ErrorResponse};
         super::health::versioned_health,
         super::auth::login,
         super::auth::register,
+        super::auth::register_guardian,
+        super::auth::guardian_invite,
+        super::auth::guardian_child,
         super::auth::refresh,
         super::auth::logout,
         super::auth::me,
@@ -58,6 +64,9 @@ use crate::error::{ErrorBody, ErrorResponse};
         HealthResponse,
         LoginRequest,
         RegisterRequest,
+        RegisterGuardianRequest,
+        GuardianInviteResponse,
+        GuardianChildResponse,
         AuthenticationResponse,
         UserResponse,
         ProductResponse,

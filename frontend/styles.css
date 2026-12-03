@@ -3230,3 +3230,121 @@ body.modal-open {
 #checkout-student-login[hidden] {
   display: none;
 }
+
+/* Pix demonstration card; these styles do not change real checkout. */
+.payment-instructions--demo {
+  min-width: 0;
+  color: #532a0d;
+  background: #fff8eb;
+}
+
+.payment-demo-badge {
+  justify-self: start;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 999px;
+  color: #704015;
+  background: #ffebc8;
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+}
+
+.payment-demo-qr {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 4px 0;
+  text-align: center;
+}
+
+.payment-demo-qr .payment-qr {
+  display: block;
+  box-sizing: border-box;
+}
+
+.payment-demo-qr figcaption {
+  max-width: 27ch;
+  font-size: .82rem;
+}
+
+.payment-instructions--demo textarea {
+  box-sizing: border-box;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+}
+
+.payment-instructions--demo button {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .payment-instructions--demo {
+    animation: none;
+  }
+}
+
+/* Busca de retirada: alternância nativa entre código e nome. */
+.board-pickup-intro {
+  display: grid;
+  gap: .35rem;
+}
+
+.board-pickup-kicker {
+  color: #795018;
+  font-size: .69rem;
+  font-weight: 800;
+  letter-spacing: .11em;
+}
+
+.board-pickup-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  margin: 0 0 .75rem;
+  padding: 0;
+  border: 0;
+}
+
+.board-pickup-modes legend {
+  margin-bottom: .32rem;
+  font-size: .76rem;
+  font-weight: 750;
+}
+
+.board-pickup-modes label {
+  display: inline-flex;
+  align-items: center;
+  gap: .42rem;
+  min-height: 40px;
+  margin: 0;
+  padding: 5px 12px;
+  border: 1px solid #dcc8aa;
+  border-radius: 999px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.board-pickup-modes label:has(input:checked) {
+  border-color: #ae522f;
+  background: #fbe4d3;
+}
+
+.board-pickup-modes input {
+  margin: 0;
+  accent-color: #934428;
+}
+
+.board-pickup-controls input[data-mode="name"] {
+  font-weight: 600;
+  letter-spacing: normal;
+}
+
+@media (max-width: 430px) {
+  .board-pickup-controls input { flex-basis: 100%; }
+  .board-pickup-controls button[type="submit"] { flex: 1; }
+}

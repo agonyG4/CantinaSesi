@@ -1,0 +1,120 @@
+/* Cadastro e vínculo de responsáveis. */
+.family-role-choice {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.family-role-choice legend {
+  margin-bottom: .4rem;
+  font-weight: 700;
+}
+
+.family-role-choice label {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 2.75rem;
+  padding: .45rem .6rem;
+  border: 1px solid var(--border, #ded6ca);
+  border-radius: var(--radius-sm, .65rem);
+  cursor: pointer;
+}
+
+.family-role-choice label:has(:checked) {
+  border-color: currentColor;
+  background: var(--paper-strong, #fff8ee);
+  font-weight: 700;
+}
+
+.modal-form .family-role-choice input {
+  flex: none;
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  accent-color: #a62724;
+}
+
+.family-invite-fields, .family-invite-result {
+  display: grid;
+  gap: .45rem;
+  min-width: 0;
+}
+
+.family-invite-fields[hidden], .family-invite-result[hidden],
+.family-checkout button[hidden] {
+  display: none;
+}
+
+.family-help {
+  margin: 0;
+  color: var(--ink-soft, #514740);
+  font-size: .88rem;
+  line-height: 1.45;
+}
+
+.family-panel {
+  display: grid;
+  gap: .55rem;
+  align-content: start;
+  min-width: 0;
+  padding: .85rem;
+  border: 1px solid var(--border, #ded6ca);
+  border-radius: var(--radius-sm, .65rem);
+  background: var(--paper-strong, #fff8ee);
+}
+
+.family-panel h3, .family-panel p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.family-panel p {
+  color: var(--ink-soft, #514740);
+  font-size: .88rem;
+  line-height: 1.45;
+}
+
+.family-panel button {
+  justify-self: start;
+}
+
+.family-eyebrow {
+  font-size: .78rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.family-checkout {
+  margin: .75rem 0;
+}
+
+.family-profile {
+  grid-column: 1 / -1;
+}
+
+.family-invite-result input {
+  width: 100%;
+  min-width: 0;
+  padding: .55rem;
+  border: 1px solid var(--border, #ded6ca);
+  border-radius: var(--radius-sm, .65rem);
+  background: white;
+  color: #2b2724;
+  font-family: monospace;
+}
+
+.family-invite-status:empty {
+  display: none;
+}
+
+@media (max-width: 340px) {
+  .family-role-choice {
+    grid-template-columns: 1fr;
+  }
+}

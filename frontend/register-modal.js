@@ -1,4 +1,5 @@
-import { apiErrorMessage, apiRequest } from './api.js';
+import { apiErrorMessage } from './api.js';
+import { registerAccount } from './lib/family-account.js';
 import { createModal } from './modal.js';
 import { openLoginModal } from './login-modal.js';
 
@@ -11,6 +12,11 @@ const registerModalMarkup = `
       <h2 id="register-title">Crie sua conta</h2>
       <p class="modal-intro" id="register-description">Informe seus dados para criar sua conta.</p>
       <form class="modal-form" data-register-form>
+        <fieldset class="family-role-choice">
+          <legend>Tipo de conta</legend>
+          <label for="register-role-student"><input id="register-role-student" name="accountRole" type="radio" value="student" checked /> Aluno</label>
+          <label for="register-role-guardian"><input id="register-role-guardian" name="accountRole" type="radio" value="guardian" /> Responsável</label>
+        </fieldset>
         <label for="register-name">Nome completo</label>
         <input id="register-name" name="name" type="text" autocomplete="name" placeholder="Digite seu nome completo" required />
         <div class="modal-row">
@@ -19,9 +25,15 @@ const registerModalMarkup = `
             <input id="register-email" name="email" type="email" autocomplete="email" placeholder="voce@email.com" required />
           </div>
           <div>
-            <label for="register-student-id">Matrícula</label>
+            <label for="register-student-id" data-student-number-label>Matrícula</label>
             <input id="register-student-id" name="studentId" type="text" autocomplete="off" placeholder="Sua matrícula" maxlength="48" pattern="[A-Za-z0-9\\-]+" required />
           </div>
+        </div>
+        <div class="family-invite-fields" data-guardian-register hidden>
+          <label for="register-guardian-invite">Convite de vínculo</label>
+          <input id="register-guardian-invite" name="inviteCode" type="text" autocomplete="off"
+            autocapitalize="none" spellcheck="false" maxlength="256" disabled aria-describedby="register-guardian-help" />
+          <p class="family-help" id="register-guardian-help">Na conta do aluno, abra <strong>Meus pedidos → Vincular responsável</strong> para gerar um convite de uso único. Não é preciso compartilhar a senha do aluno.</p>
         </div>
         <label for="register-password">Senha</label>
         <div class="password-field">
@@ -42,7 +54,23 @@ const registerModalMarkup = `
 
 const registerModal = createModal({ name: 'register', markup: registerModalMarkup, focus: '#register-name' });
 
+function syncAccountRole(form) {
+  const guardian = form.elements.accountRole.value === 'guardian';
+  form.querySelector('[data-guardian-register]').hidden = !guardian;
+  form.querySelector('[data-student-number-label]').textContent = guardian ? 'Matrícula do aluno' : 'Matrícula';
+  form.elements.studentId.placeholder = guardian ? 'Matrícula do aluno' : 'Sua matrícula';
+  form.elements.inviteCode.disabled = !guardian;
+  form.elements.inviteCode.required = guardian;
+  if (!guardian) form.elements.inviteCode.value = '';
+  registerModal.element.querySelector('#register-description').textContent = guardian
+    ? 'Crie sua própria conta para fazer pedidos para o aluno vinculado.'
+    : 'Informe seus dados para criar sua conta.';
+}
+
 export function openRegisterModal() {
+  const form = registerModal.element.querySelector('[data-register-form]');
+  form.elements.inviteCode.value = '';
+  syncAccountRole(form);
   registerModal.open();
 }
 
@@ -72,6 +100,12 @@ export function initRegisterModal() {
     }
   });
 
+  document.addEventListener('change', (event) => {
+    if (!event.target.matches?.('[data-register-form] [name="accountRole"]')) return;
+    syncAccountRole(event.target.form);
+    setStatus(event.target.form, '');
+  });
+
   document.addEventListener('submit', async (event) => {
     const form = event.target instanceof HTMLFormElement ? event.target : null;
     if (!form?.matches('[data-register-form]')) return;
@@ -88,27 +122,32 @@ export function initRegisterModal() {
     }
 
     const submit = form.querySelector('.modal-submit');
+    if (submit?.disabled) return;
     if (submit) submit.disabled = true;
+    const choices = form.querySelector('.family-role-choice');
+    choices.disabled = true;
     setStatus(form, 'Criando sua conta...');
 
     try {
       const name = form.elements.name.value.trim();
       const email = form.elements.email.value.trim().toLowerCase();
       const studentId = form.elements.studentId.value.trim();
-      const response = await apiRequest('/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({
-          name,
-          email,
-          student_id: studentId,
-          password: password.value,
-        }),
+      const guardian = form.elements.accountRole.value === 'guardian';
+      const response = await registerAccount({
+        name, email, studentId, password: password.value, guardian,
+        inviteCode: form.elements.inviteCode.value.trim(),
       });
       if (!response.ok) {
-        setStatus(form, await apiErrorMessage(response, 'Não foi possível criar a conta.'), 'error');
+        const message = guardian
+          ? (response.status === 409
+              ? 'Não foi possível cadastrar com este e-mail. Se já tiver conta, entre por ela.'
+              : 'Não foi possível validar o vínculo. Confira a matrícula e gere um novo convite na conta do aluno, se necessário.')
+          : await apiErrorMessage(response, 'Não foi possível criar a conta.');
+        setStatus(form, message, 'error');
         return;
       }
       form.reset();
+      syncAccountRole(form);
       const passwordInput = form.querySelector('#register-password');
       const passwordToggle = form.querySelector('[data-password-toggle]');
       if (passwordInput) passwordInput.type = 'password';
@@ -117,10 +156,11 @@ export function initRegisterModal() {
         passwordToggle.setAttribute('aria-label', 'Mostrar senha');
         passwordToggle.setAttribute('aria-pressed', 'false');
       }
-      setStatus(form, 'Conta criada. Agora você já pode entrar.', 'success');
+      setStatus(form, guardian ? 'Conta de responsável criada e vinculada. Agora você já pode entrar.' : 'Conta criada. Agora você já pode entrar.', 'success');
     } catch {
       setStatus(form, 'Não foi possível criar a conta agora.', 'error');
     } finally {
+      choices.disabled = false;
       if (submit) submit.disabled = false;
     }
   });

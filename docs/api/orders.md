@@ -188,3 +188,11 @@ Canteen staff use the same login with the `cantina@example.com` demo account
 * Canteen board and catalog editor: `frontend/pages/canteen.js`.
 * Demo accounts (token prefixed with `local:`) still keep orders in
   `localStorage`; real sessions always use the API.
+
+### Retirada no balcão
+
+A equipe autenticada pode buscar pedidos prontos pelo código ou pelo nome do
+aluno no painel da cantina. A busca por nome não é pública. Confirme a
+identidade e confira os itens antes de registrar a entrega, especialmente
+quando houver nomes parecidos. Pedidos feitos pelo responsável aparecem
+no nome do aluno vinculado.
