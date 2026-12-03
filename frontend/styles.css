@@ -2280,6 +2280,24 @@ body.app-screen {
   color: var(--red) !important;
 }
 
+.canteen-photo-hint {
+  margin: -2px 0 4px;
+  color: var(--ink-soft) !important;
+  font-size: 12px !important;
+}
+
+.canteen-photo-preview {
+  margin: 8px 0;
+}
+
+.canteen-photo-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 140px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+}
+
 /* Canteen: students */
 
 .student-count {

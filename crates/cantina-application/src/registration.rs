@@ -1,4 +1,4 @@
-//! Invitation-based registration for student accounts.
+//! Self-service registration for student accounts.
 
 use std::sync::Arc;
 
@@ -25,8 +25,6 @@ pub trait StudentRegistrationRepository: Send + Sync {
 
 #[derive(Debug, thiserror::Error)]
 pub enum RegistrationError {
-    #[error("invalid invitation code")]
-    InvalidCode,
     #[error("invalid registration details")]
     InvalidDetails,
     #[error("email or student number already registered")]
@@ -42,11 +40,9 @@ pub struct RegisterStudent {
     pub email: String,
     pub student_id: String,
     pub password: SecretString,
-    pub signup_code: SecretString,
 }
 
 pub struct RegistrationService {
-    pub invitation: SecretString,
     pub users: Arc<dyn UserRepository>,
     pub accounts: Arc<dyn StudentRegistrationRepository>,
     pub passwords: Arc<dyn PasswordService>,
@@ -55,13 +51,6 @@ pub struct RegistrationService {
 
 impl RegistrationService {
     pub async fn register(&self, command: RegisterStudent) -> Result<UserDto, RegistrationError> {
-        use subtle::ConstantTimeEq;
-
-        let supplied = command.signup_code.expose_secret().as_bytes();
-        let expected = self.invitation.expose_secret().as_bytes();
-        if !bool::from(supplied.ct_eq(expected)) {
-            return Err(RegistrationError::InvalidCode);
-        }
         let name = command.name.trim();
         let email = normalize_email(&command.email);
         let student_id = command.student_id.trim().to_ascii_uppercase();

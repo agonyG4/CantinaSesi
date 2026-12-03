@@ -45,7 +45,7 @@ pub struct LoginRequest {
     pub password: SecretString,
 }
 
-/// Student enrollment details and the school's invitation code.
+/// Student enrollment details.
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterRequest {
     name: String,
@@ -53,8 +53,6 @@ pub struct RegisterRequest {
     student_id: String,
     #[schema(value_type = String)]
     password: SecretString,
-    #[schema(value_type = String)]
-    signup_code: SecretString,
 }
 
 #[utoipa::path(
@@ -65,7 +63,6 @@ pub struct RegisterRequest {
     responses(
         (status = 201, description = "Student account created", body = UserResponse),
         (status = 400, description = "Invalid request body", body = ErrorResponse),
-        (status = 403, description = "Registration disabled or invalid invitation", body = ErrorResponse),
         (status = 409, description = "Email or student ID already registered", body = ErrorResponse),
         (status = 422, description = "Invalid registration details", body = ErrorResponse),
     ),
@@ -77,30 +74,17 @@ pub(crate) async fn register(
 ) -> Result<(StatusCode, Json<UserResponse>), ApiError> {
     let Json(payload) = payload
         .map_err(|_| ApiError::invalid_request_body().with_request_id(request_id.clone()))?;
-    let service = state.registration.ok_or_else(|| {
-        ApiError::response_error(
-            StatusCode::FORBIDDEN,
-            "REGISTRATION_DISABLED",
-            "O cadastro está fechado. Fale com a cantina.",
-        )
-        .with_request_id(request_id.clone())
-    })?;
-    let user = service
+    let user = state
+        .registration
         .register(RegisterStudent {
             name: payload.name,
             email: payload.email,
             student_id: payload.student_id,
             password: payload.password,
-            signup_code: payload.signup_code,
         })
         .await
         .map_err(|error| {
             let (status, code, message) = match error {
-                RegistrationError::InvalidCode => (
-                    StatusCode::FORBIDDEN,
-                    "INVALID_SIGNUP_CODE",
-                    "O código de cadastro está incorreto.",
-                ),
                 RegistrationError::InvalidDetails => (
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "INVALID_REGISTRATION",

@@ -32,7 +32,7 @@ Use essas contas em demonstrações locais. Para fazer um teste completo, abra a
 
 Abra **Entrar como administrador** no rodapé ou acesse `/cantina?acesso=admin`. Esse formulário aceita contas com perfil de administrador. Contas de equipe entram pelo **Acessar painel** do mesmo rodapé.
 
-Preencha `CANTINA_ADMIN_EMAIL` e `CANTINA_ADMIN_PASSWORD` em um arquivo `.env` privado. Use uma senha de 12 a 128 caracteres. Para abrir o cadastro de alunos, configure também um `CANTINA_STUDENT_SIGNUP_CODE` separado. Veja o [.env.example](../.env.example). A API usa a conta própria no lugar das contas de demonstração quando recebe a senha de administrador no ambiente.
+Preencha `CANTINA_ADMIN_EMAIL` e `CANTINA_ADMIN_PASSWORD` em um arquivo `.env` privado. Use uma senha de 12 a 128 caracteres. Veja o [.env.example](../.env.example). A API usa a conta própria no lugar das contas de demonstração quando recebe a senha de administrador no ambiente.
 
 ```bash
 set -a
@@ -43,7 +43,7 @@ set +a
 
 Se a API já estiver rodando, a configuração passa a valer na próxima inicialização. Em uma versão anterior ao armazenamento persistente, conclua os pedidos ativos antes de reiniciar.
 
-Distribua o código de cadastro aos alunos autorizados. O formulário em `/cadastro` pede nome, e-mail, matrícula, código e senha. A matrícula deve ser única e pode conter letras, números e hífens. O aluno entra por e-mail. A escola distribui o código de acesso, e o servidor verifica se o código corresponde e se a matrícula está disponível.
+O cadastro de alunos fica aberto no formulário em `/cadastro`, que pede nome, e-mail, matrícula e senha. A matrícula deve ser única e pode conter letras, números e hífens. O aluno entra por e-mail depois de criar a conta.
 
 Dados de cardápio, pedidos e contas de aluno ficam em `.run/data` por padrão. Configure `CANTINA_DATA_DIR` com um caminho absoluto para manter o mesmo armazenamento ao mudar o diretório de execução. Uma instância da API usa esse diretório por vez. Após a primeira configuração de um administrador próprio, esse diretório exige a senha administrativa no ambiente em cada reinício. As senhas de alunos são armazenadas como hashes Argon2id. Sessões expiram ao reiniciar a API e os usuários entram novamente. Para acesso fora de um ambiente local de testes, configure HTTPS no proxy que serve o site.
 

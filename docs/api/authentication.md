@@ -35,21 +35,19 @@ is absent, keeping response timing uniform.
 | Endpoint | Visibility |
 | --- | --- |
 | `POST /api/v1/auth/login` | Public |
-| `POST /api/v1/auth/register` | School invitation |
+| `POST /api/v1/auth/register` | Public |
 | `POST /api/v1/auth/refresh` | Bearer-protected |
 | `POST /api/v1/auth/logout` | Bearer-protected |
 | `GET /api/v1/auth/me` | Bearer-protected |
 
 ### `POST /api/v1/auth/register`
 
-Creates a student account when registration is enabled with
-`CANTINA_STUDENT_SIGNUP_CODE`. The request requires `name`, `email`,
-`student_id`, `password` and `signup_code`. On success it returns the student
-and role with HTTP 201. The student then uses the login endpoint.
+Creates a student account. The request requires `name`, `email`, `student_id`
+and `password`. On success it returns the student and role with HTTP 201. The
+student then uses the login endpoint.
 
-The server returns HTTP 403 for a closed signup or invalid code, 409 for a
-duplicate e-mail or matrícula and 422 for invalid fields. See
-[Operação da Cantina SESI](../operacao.md) for setup.
+The server returns 409 for a duplicate e-mail or matrícula and 422 for invalid
+fields. See [Operação da Cantina SESI](../operacao.md) for setup.
 
 ### `POST /api/v1/auth/login`
 

@@ -72,24 +72,83 @@ function bindForm(form, product, categories, onSave) {
 function photoForm() {
   return `
     <form class="canteen-product-form" data-photo-form>
-      <label>Trocar foto<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
+      <label>Trocar foto<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" /></label>
+      <p class="canteen-photo-hint">Ou copie uma imagem e cole aqui com Ctrl+V.</p>
+      <div class="canteen-photo-preview" data-photo-preview hidden></div>
       <button class="primary-action" type="submit">Salvar foto</button>
       <p class="canteen-form-feedback" role="status"></p>
     </form>`;
 }
 
 function bindPhotoForm(form, product, onSave) {
+  const input = form.elements.photo;
+  const preview = form.querySelector('[data-photo-preview]');
+  const feedback = form.querySelector('[role="status"]');
+  const button = form.querySelector('button');
+  let pastedFile = null;
+  let previewUrl = '';
+
+  function clearPreview() {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = '';
+    preview.hidden = true;
+    preview.innerHTML = '';
+  }
+
+  function showPreview(file) {
+    clearPreview();
+    previewUrl = URL.createObjectURL(file);
+    preview.innerHTML = `<img src="${previewUrl}" alt="Prévia da foto selecionada" />`;
+    preview.hidden = false;
+  }
+
+  function chooseFile(file) {
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      feedback.textContent = 'Cole uma imagem JPG, PNG ou WebP.';
+      feedback.dataset.state = 'error';
+      return;
+    }
+    pastedFile = file;
+    try {
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      input.files = transfer.files;
+    } catch {
+      // The pasted file is still kept in memory for the upload.
+    }
+    showPreview(file);
+    feedback.textContent = 'Imagem colada. Clique em "Salvar foto" para enviar.';
+    feedback.dataset.state = '';
+  }
+
+  input.addEventListener('change', () => {
+    pastedFile = null;
+    const file = input.files[0];
+    if (file) showPreview(file);
+    else clearPreview();
+    feedback.textContent = '';
+    feedback.dataset.state = '';
+  });
+
+  form.addEventListener('photo-pasted', (event) => chooseFile(event.detail?.file));
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const file = form.elements.photo.files[0];
-    const button = form.querySelector('button');
-    const feedback = form.querySelector('[role="status"]');
+    const file = pastedFile || input.files[0];
+    if (!file) {
+      feedback.textContent = 'Escolha ou cole uma foto antes de salvar.';
+      feedback.dataset.state = 'error';
+      return;
+    }
     button.disabled = true;
     feedback.dataset.state = '';
     feedback.textContent = 'Salvando foto…';
     try {
       const saved = await updateCatalogPhoto(product.id, await prepareProductPhoto(file));
       form.reset();
+      pastedFile = null;
+      clearPreview();
       onSave(saved);
       feedback.textContent = 'Foto atualizada no cardápio.';
       feedback.dataset.state = 'success';
@@ -101,6 +160,8 @@ function bindPhotoForm(form, product, onSave) {
     }
   });
 }
+
+let activePasteHandler = null;
 
 export async function renderCanteenMenu() {
   pageShell('canteen-menu', `
@@ -170,6 +231,34 @@ export async function renderCanteenMenu() {
       list.querySelector('.empty-note')?.remove();
       addProduct(saved);
     });
+
+    // Ctrl+V anywhere in the page sends the image to the photo form the user
+    // is working on: the focused one, the focused product card, or the single
+    // expanded card. With several cards open, we do not guess.
+    if (activePasteHandler) document.removeEventListener('paste', activePasteHandler);
+    activePasteHandler = (event) => {
+      if (!editor.isConnected) return;
+      const item = [...(event.clipboardData?.items || [])]
+        .find((entry) => entry.kind === 'file' && entry.type.startsWith('image/'));
+      if (!item) return;
+      const file = item.getAsFile();
+      if (!file) return;
+      const active = document.activeElement instanceof Element ? document.activeElement : null;
+      let form = active?.closest('[data-photo-form]') || null;
+      if (!form) form = active?.closest('details.canteen-edit-item')?.querySelector('[data-photo-form]') || null;
+      if (!form) {
+        const openCards = [...list.querySelectorAll('details[open]')];
+        form = openCards.length === 1 ? openCards[0].querySelector('[data-photo-form]') : null;
+      }
+      if (!form) {
+        const forms = [...list.querySelectorAll('[data-photo-form]')];
+        form = forms.length === 1 ? forms[0] : null;
+      }
+      if (!form) return;
+      event.preventDefault();
+      form.dispatchEvent(new CustomEvent('photo-pasted', { detail: { file }, bubbles: true }));
+    };
+    document.addEventListener('paste', activePasteHandler);
   } catch (error) {
     editor.innerHTML = `<p class="empty-note">${escapeHtml(error.message || 'Não foi possível carregar o cardápio.')}</p>`;
   }

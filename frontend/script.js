@@ -47,6 +47,14 @@ document.addEventListener('user-authenticated', () => {
   if (currentRoute() === '/cantina') renderCanteen();
 });
 
+document.addEventListener('session-expired', () => {
+  // A 401 means the bearer token is gone (expired or API restarted). Drop the
+  // stale admin navbar and ask for credentials again instead of failing every
+  // action with "authentication is required".
+  refreshNavbar();
+  openLoginModal({ admin: currentRoute() === '/cantina' });
+});
+
 const route = currentRoute();
 if (route === '/cardapio') renderMenu();
 else if (route === '/carrinho') renderCart();

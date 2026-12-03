@@ -13,7 +13,8 @@ use super::categories::{
 };
 use super::health::HealthResponse;
 use super::orders::{
-    CreateOrderRequest, OrderItemResponse, OrderListResponse, OrderResponse, PopularProductsResponse,
+    CreateOrderRequest, OrderItemResponse, OrderListResponse, OrderResponse,
+    PopularProductsResponse,
 };
 use super::products::{
     CreateProductRequest, ListProductsParams, ProductListResponse, ProductResponse,

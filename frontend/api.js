@@ -100,11 +100,18 @@ export async function apiRequest(path, options = {}) {
   if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
 
   const response = await fetch(path, { ...options, headers });
-  if (response.status === 401) clearAccessToken();
+  if (response.status === 401) {
+    // The token may be stale (for example after an API restart). Clear the
+    // whole browser session so the UI stops pretending the user is signed in.
+    clearAccessToken();
+    clearActiveUser();
+    document.dispatchEvent(new CustomEvent('session-expired'));
+  }
   return response;
 }
 
 export async function apiErrorMessage(response, fallback = 'Não foi possível concluir a operação.') {
+  if (response.status === 401) return 'Sua sessão expirou. Entre novamente.';
   try {
     const payload = await response.json();
     return payload?.error?.message || payload?.message || fallback;

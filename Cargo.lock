@@ -234,7 +234,6 @@ dependencies = [
  "async-trait",
  "cantina-core",
  "secrecy",
- "subtle",
  "thiserror",
  "tokio",
 ]

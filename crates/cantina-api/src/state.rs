@@ -18,7 +18,7 @@ pub struct AppState {
     pub catalog: Arc<CatalogService>,
     pub orders: Arc<OrderService>,
     pub auth: Arc<AuthService>,
-    pub registration: Option<Arc<RegistrationService>>,
+    pub registration: Arc<RegistrationService>,
 }
 
 impl AppState {
@@ -27,12 +27,13 @@ impl AppState {
         catalog: Arc<CatalogService>,
         orders: Arc<OrderService>,
         auth: Arc<AuthService>,
+        registration: Arc<RegistrationService>,
     ) -> Self {
         Self {
             catalog,
             orders,
             auth,
-            registration: None,
+            registration,
         }
     }
 }

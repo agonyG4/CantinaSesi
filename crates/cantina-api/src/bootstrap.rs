@@ -13,6 +13,7 @@ use cantina_application::ports::{
     Clock, CredentialRepository, IdGenerator, PasswordService, PickupCodeGenerator,
     SessionRepository, SessionTokenService, UserRepository,
 };
+use cantina_application::registration::RegistrationService;
 use cantina_infrastructure::config::Config;
 use cantina_infrastructure::identifiers::{DefaultPickupCodeGenerator, Generator};
 use cantina_infrastructure::persistence::InMemoryRepositories;
@@ -33,6 +34,13 @@ pub fn build_state(repositories: InMemoryRepositories, config: &Config) -> AppSt
     let users: Arc<dyn UserRepository> = repositories.users.clone();
     let credentials: Arc<dyn CredentialRepository> = repositories.credentials.clone();
     let sessions: Arc<dyn SessionRepository> = repositories.sessions.clone();
+
+    let registration = Arc::new(RegistrationService {
+        users: repositories.users.clone(),
+        accounts: repositories.students.clone(),
+        passwords: passwords.clone(),
+        ids: ids.clone(),
+    });
 
     let auth = AuthService::new(
         users,
@@ -59,5 +67,6 @@ pub fn build_state(repositories: InMemoryRepositories, config: &Config) -> AppSt
             clock,
         )),
         Arc::new(auth),
+        registration,
     )
 }

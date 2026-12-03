@@ -15,7 +15,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# Carrega a configuração privada (admin, código de cadastro, diretório de dados)
+# Carrega a configuração privada (admin, diretório de dados)
 # antes de subir os processos, para que a conta administrativa do .env valha
 # tanto neste script quanto em um start manual.
 if [[ -f "$repo_root/.env" ]]; then

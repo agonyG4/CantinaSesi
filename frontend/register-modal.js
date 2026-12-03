@@ -9,7 +9,7 @@ const registerModalMarkup = `
       <button class="modal-close" type="button" data-modal-close aria-label="Fechar cadastro">&times;</button>
       <p class="modal-kicker">SABOR DIGITAL</p>
       <h2 id="register-title">Crie sua conta</h2>
-      <p class="modal-intro" id="register-description">Informe sua matrícula e o código fornecido pela escola.</p>
+      <p class="modal-intro" id="register-description">Informe seus dados para criar sua conta.</p>
       <form class="modal-form" data-register-form>
         <label for="register-name">Nome completo</label>
         <input id="register-name" name="name" type="text" autocomplete="name" placeholder="Digite seu nome completo" required />
@@ -23,8 +23,6 @@ const registerModalMarkup = `
             <input id="register-student-id" name="studentId" type="text" autocomplete="off" placeholder="Sua matrícula" maxlength="48" pattern="[A-Za-z0-9\\-]+" required />
           </div>
         </div>
-        <label for="register-code">Código da escola</label>
-        <input id="register-code" name="signupCode" type="password" autocomplete="off" required />
         <label for="register-password">Senha</label>
         <div class="password-field">
           <input id="register-password" name="password" type="password" autocomplete="new-password" placeholder="Mínimo de 8 caracteres" minlength="8" maxlength="128" required />
@@ -104,7 +102,6 @@ export function initRegisterModal() {
           email,
           student_id: studentId,
           password: password.value,
-          signup_code: form.elements.signupCode.value.trim(),
         }),
       });
       if (!response.ok) {
