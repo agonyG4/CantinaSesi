@@ -1,6 +1,6 @@
 //! Tela do carrinho e checkout.
 
-import { apiErrorMessage, apiRequest, getAccessToken, isLocalSession } from '../api.js';
+import { apiErrorMessage, apiRequest, getAccessToken, getSessionUser, isCanteenUser, isLocalSession } from '../api.js';
 import { pageShell } from '../lib/app-shell.js';
 import { cartItem, productCard } from '../lib/cards.js';
 import { clearCart, saveCart, bindAddButtons } from '../lib/cart.js';
@@ -8,7 +8,7 @@ import { readCart } from '../lib/cart-storage.js';
 import { loadProducts } from '../lib/catalog.js';
 import { money } from '../lib/format.js';
 import { createLocalOrder, saveCurrentOrder } from '../lib/orders.js';
-import { bindPixCopy, paymentInstructions, paymentOptions } from '../lib/payment.js';
+import { bindPixCopy, checkoutPaymentOptions, isSimulatedPayment, paymentInstructions, paymentOptions } from '../lib/payment.js';
 import { loadStorefront } from '../lib/storefront.js';
 import { openLoginModal } from '../login-modal.js';
 
@@ -23,7 +23,7 @@ export async function renderCart() {
         <fieldset class="checkout-methods" id="checkout-methods" disabled>
           <legend>Forma de pagamento</legend>
           ${paymentOptions.map(([id, label, description]) => `
-            <label class="payment-option">
+            <label class="payment-option" ${id === 'canteen' ? '' : 'hidden'}>
               <input type="radio" name="payment_method" value="${id}" ${id === 'canteen' ? 'checked' : 'disabled'} />
               <span><strong>${label}</strong><small>${description}</small></span>
             </label>`).join('')}
@@ -31,6 +31,7 @@ export async function renderCart() {
         </fieldset>
         <button class="primary-action" id="confirm-order" type="button" disabled>Enviar pedido</button>
         <p class="form-feedback" id="cart-feedback" role="status"></p>
+        <button class="small-red-button" id="checkout-student-login" type="button" hidden>Entrar como aluno</button>
         <div id="checkout-payment-result"></div>
         <a class="refresh-order" id="track-submitted-order" href="/meus-pedidos" hidden>Acompanhar pedido</a>
       </aside>
@@ -44,28 +45,34 @@ export async function renderCart() {
   const confirmButton = document.querySelector('#confirm-order');
   const feedback = document.querySelector('#cart-feedback');
   const result = document.querySelector('#checkout-payment-result');
+  const studentLogin = document.querySelector('#checkout-student-login');
+  studentLogin.addEventListener('click', () => openLoginModal({ student: true }));
   const trackLink = document.querySelector('#track-submitted-order');
   const pixStatus = document.querySelector('#checkout-pix-status');
   const [products, storefront] = await Promise.all([loadProducts(), loadStorefront()]);
   if (!itemsNode.isConnected) return;
   const pix = storefront.pix;
-  const currentPrices = new Map(products.map((product) => [product.id, product.price]));
-  const pricedCart = () => readCart().map((item) => ({
-    ...item,
-    unitPrice: currentPrices.get(item.productId) ?? item.unitPrice,
-  }));
+  const currentProducts = new Map(products.map((product) => [product.id, product]));
+  const pricedCart = () => readCart().map((item) => {
+    const product = currentProducts.get(item.productId);
+    return product ? { ...item, unitPrice: product.price, image: product.image } : item;
+  });
   let submitting = false;
 
   function syncPaymentOptions() {
-    const enabled = Boolean(pix?.code) && !isLocalSession();
-    paymentFields.querySelector('[value="pix"]').disabled = !enabled;
-    paymentFields.querySelector('[value="pix_qr"]').disabled = !enabled || !pix.qr;
+    const options = checkoutPaymentOptions(pix, isLocalSession());
+    const enabled = new Set(options.map(([method]) => method));
+    paymentFields.querySelectorAll('input[name="payment_method"]').forEach((input) => {
+      input.disabled = !enabled.has(input.value);
+      input.closest('label').hidden = input.disabled;
+    });
     if (paymentFields.querySelector(':checked').disabled) {
       paymentFields.querySelector('[value="canteen"]').checked = true;
     }
-    pixStatus.textContent = !enabled
-      ? 'Pix indisponível nesta sessão.'
-      : pix.qr ? '' : 'QR Code indisponível. Use Pix Copia e Cola ou pague na cantina.';
+    pixStatus.textContent = pix?.simulated
+      ? 'As opções de Pix são só para teste. Nenhum pagamento será feito.'
+      : !enabled.has('pix') ? 'Pix indisponível nesta sessão.'
+        : enabled.has('pix_qr') ? '' : 'QR Code indisponível. Use Pix Copia e Cola ou pague na cantina.';
   }
   syncPaymentOptions();
   const changeQuantity = (id, delta) => {
@@ -103,16 +110,26 @@ export async function renderCart() {
     paymentFields.disabled = confirmButton.disabled;
   }
 
+  function showStudentLogin(message) {
+    feedback.textContent = message;
+    feedback.dataset.state = 'error';
+    studentLogin.hidden = false;
+  }
+
   confirmButton.addEventListener('click', async () => {
     if (submitting) return;
     const cart = pricedCart();
     if (!cart.length) { feedback.textContent = 'Adicione pelo menos um item ao carrinho.'; feedback.dataset.state = 'error'; return; }
     if (!getAccessToken()) {
-      feedback.textContent = 'Entre na sua conta para enviar o pedido à cantina.';
-      feedback.dataset.state = 'error';
-      openLoginModal();
+      showStudentLogin('Entre como aluno para enviar o pedido à cantina.');
+      openLoginModal({ student: true });
       return;
     }
+    if (isCanteenUser(getSessionUser())) {
+      showStudentLogin('A conta da cantina gerencia pedidos. Entre como aluno para fazer um pedido. Seu carrinho fica salvo.');
+      return;
+    }
+    studentLogin.hidden = true;
 
     syncPaymentOptions();
     const paymentMethod = paymentFields.querySelector(':checked').value;
@@ -128,7 +145,7 @@ export async function renderCart() {
     try {
       let order;
       if (isLocalSession()) {
-        order = createLocalOrder(cart);
+        order = createLocalOrder(cart, paymentMethod);
       } else {
         const response = await apiRequest('/api/v1/orders', {
           method: 'POST',
@@ -137,6 +154,18 @@ export async function renderCart() {
             payment_method: paymentMethod,
           }),
         });
+        if (response.status === 403) {
+          const { error } = await response.json().catch(() => ({}));
+          if (error?.code === 'ACCOUNT_INACTIVE') {
+            throw new Error('Sua conta está inativa. Fale com a cantina para reativá-la.');
+          }
+          showStudentLogin('Esta sessão não pode enviar pedidos. Entre novamente com uma conta de aluno.');
+          return;
+        }
+        if (response.status === 401) {
+          showStudentLogin('Sua sessão expirou. Entre novamente para enviar o pedido.');
+          return;
+        }
         if (!response.ok) throw new Error(await apiErrorMessage(response, 'Não foi possível enviar o pedido.'));
         order = await response.json();
       }
@@ -148,7 +177,9 @@ export async function renderCart() {
         ? `Pedido de demonstração salvo neste navegador. Código ${order.pickup_code}.`
         : `Pedido enviado para a cantina. Código de retirada ${order.pickup_code}.`;
       if (paymentMethod !== 'canteen' && order.payment_method !== paymentMethod) {
-        feedback.textContent += ' O Pix não foi registrado neste pedido. Pague na cantina.';
+        feedback.textContent += isSimulatedPayment(paymentMethod)
+          ? ' A simulação Pix não foi registrada.'
+          : ' O Pix não foi registrado neste pedido. Pague na cantina.';
       }
       result.innerHTML = paymentInstructions(order, pix);
       bindPixCopy(result);

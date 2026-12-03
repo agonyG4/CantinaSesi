@@ -26,6 +26,7 @@ pub struct ProductDto {
     pub price: u64,
     pub category_id: CategoryId,
     pub available: bool,
+    pub has_photo: bool,
 }
 
 impl From<Product> for ProductDto {
@@ -37,6 +38,7 @@ impl From<Product> for ProductDto {
             price: product.price(),
             category_id: product.category_id().clone(),
             available: product.is_available(),
+            has_photo: product.photo().is_some(),
         }
     }
 }
@@ -219,6 +221,39 @@ impl CatalogService {
                 resource: "product",
                 id: id.to_string(),
             })?;
+        Ok(product.into())
+    }
+
+    /// Reads the product's optional JPEG without including it in catalog listings.
+    pub async fn get_product_photo(&self, id: ProductId) -> Result<Arc<Vec<u8>>, ApplicationError> {
+        self.products
+            .find_product_by_id(&id)
+            .await?
+            .and_then(|product| product.photo().cloned())
+            .ok_or_else(|| ApplicationError::NotFound {
+                resource: "product photo",
+                id: id.to_string(),
+            })
+    }
+
+    /// Replaces the photo without changing other catalog details.
+    pub async fn set_product_photo(
+        &self,
+        principal: &Principal,
+        id: ProductId,
+        photo: Vec<u8>,
+    ) -> Result<ProductDto, ApplicationError> {
+        AuthorizationService::require_any_role(principal, &[UserRole::Canteen, UserRole::Admin])?;
+        let mut product = self
+            .products
+            .find_product_by_id(&id)
+            .await?
+            .ok_or_else(|| ApplicationError::NotFound {
+                resource: "product",
+                id: id.to_string(),
+            })?;
+        product.set_photo(Arc::new(photo));
+        self.products.update_product(product.clone()).await?;
         Ok(product.into())
     }
 

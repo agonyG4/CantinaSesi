@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFile, stat } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
+import { demoPix } from './lib/payment.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const frontendRoot = path.dirname(__filename);
@@ -23,7 +24,7 @@ if (pixQr && pixQr.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
 }
 
 const storefrontJson = JSON.stringify({
-  pix: pixCode ? { code: pixCode, qr: Boolean(pixQr) } : null,
+  pix: pixCode ? { code: pixCode, qr: Boolean(pixQr) } : demoPix,
   promotions: Array.isArray(storefront.promotions) ? storefront.promotions : [],
 });
 

@@ -3,9 +3,10 @@
 import { isLocalSession } from '../api.js';
 import { pageShell } from '../lib/app-shell.js';
 import { productImageMarkup } from '../lib/cards.js';
-import { createCatalogProduct, loadCategories, loadProducts, nameCategories, updateCatalogProduct } from '../lib/catalog.js';
+import { createCatalogProduct, loadCategories, loadProducts, nameCategories, updateCatalogPhoto, updateCatalogProduct } from '../lib/catalog.js';
 import { escapeHtml } from '../lib/dom.js';
 import { money, parsePriceInput } from '../lib/format.js';
+import { prepareProductPhoto } from '../lib/product-photo.js';
 
 function productForm(product, categories) {
   const fields = product ?? {};
@@ -68,6 +69,39 @@ function bindForm(form, product, categories, onSave) {
   });
 }
 
+function photoForm() {
+  return `
+    <form class="canteen-product-form" data-photo-form>
+      <label>Trocar foto<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
+      <button class="primary-action" type="submit">Salvar foto</button>
+      <p class="canteen-form-feedback" role="status"></p>
+    </form>`;
+}
+
+function bindPhotoForm(form, product, onSave) {
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const file = form.elements.photo.files[0];
+    const button = form.querySelector('button');
+    const feedback = form.querySelector('[role="status"]');
+    button.disabled = true;
+    feedback.dataset.state = '';
+    feedback.textContent = 'Salvando foto…';
+    try {
+      const saved = await updateCatalogPhoto(product.id, await prepareProductPhoto(file));
+      form.reset();
+      onSave(saved);
+      feedback.textContent = 'Foto atualizada no cardápio.';
+      feedback.dataset.state = 'success';
+    } catch (error) {
+      feedback.textContent = error.message || 'Não foi possível salvar a foto.';
+      feedback.dataset.state = 'error';
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
 export async function renderCanteenMenu() {
   pageShell('canteen-menu', `
     <section class="page-heading canteen-heading">
@@ -103,6 +137,7 @@ export async function renderCanteenMenu() {
       card.className = 'canteen-menu-card canteen-edit-item';
       card.innerHTML = `<summary><div class="canteen-thumbnail"></div><span><strong></strong><small></small></span><span class="catalog-availability"></span></summary>
         <div class="canteen-editor-picture"></div>
+        ${local ? '' : photoForm()}
         ${productForm(saved, categories)}`;
       const updateSummary = (product) => {
         card.querySelector('.canteen-thumbnail').innerHTML = productImageMarkup(product, 'canteen-thumb-frame');
@@ -114,8 +149,14 @@ export async function renderCanteenMenu() {
         availability.classList.toggle('is-available', Boolean(product.available));
       };
       updateSummary(saved);
-      bindForm(card.querySelector('form'), saved, categories, (product) => {
-        Object.assign(saved, product);
+      bindForm(card.querySelector('[data-product-form]'), saved, categories, (product) => {
+        const image = saved.has_photo && product.has_photo ? saved.image : product.image;
+        Object.assign(saved, product, { image });
+        updateSummary(saved);
+      });
+      if (!local) bindPhotoForm(card.querySelector('[data-photo-form]'), saved, (product) => {
+        saved.has_photo = product.has_photo;
+        saved.image = `${product.image}?v=${Date.now()}`;
         updateSummary(saved);
       });
       list.append(card);

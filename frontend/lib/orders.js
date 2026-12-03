@@ -1,6 +1,7 @@
 //! Status, rótulos e persistência local de pedidos.
 
 import { getSessionUser } from '../api.js';
+import { isSimulatedPayment } from './payment.js';
 import { readJson, CURRENT_ORDER_KEY, ORDERS_KEY } from './storage.js';
 
 export const orderStatuses = [
@@ -64,7 +65,8 @@ export function updateLocalOrderStatus(id, status, paymentVerified = false) {
   const updated = {
     ...currentOrder,
     status,
-    payment_verified: paymentVerified || Boolean(currentOrder.payment_verified),
+    payment_verified: !isSimulatedPayment(currentOrder.payment_method)
+      && (paymentVerified || Boolean(currentOrder.payment_verified)),
     updatedAt: new Date(now).toISOString(),
     ...(['delivered', 'cancelled'].includes(status) ? { closed_at_ms: now } : {}),
   };
@@ -81,7 +83,7 @@ function createPickupCode() {
   return [...values].map((value) => alphabet[value % alphabet.length]).join('');
 }
 
-export function createLocalOrder(cart) {
+export function createLocalOrder(cart, paymentMethod = 'canteen') {
   const user = getSessionUser();
   return {
     id: `local-order-${Date.now()}`,
@@ -89,6 +91,7 @@ export function createLocalOrder(cart) {
     student_name: user?.name || 'Aluno',
     student_email: user?.email || '',
     status: 'pending',
+    payment_method: isSimulatedPayment(paymentMethod) ? paymentMethod : 'canteen',
     created_at_ms: Date.now(),
     total: cart.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
     pickup_code: createPickupCode(),

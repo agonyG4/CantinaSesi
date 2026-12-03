@@ -43,6 +43,7 @@ document.addEventListener('profile-saved', () => {
 document.addEventListener('user-authenticated', () => {
   refreshNavbar();
   if (currentRoute() === '/meus-pedidos') renderOrders();
+  if (currentRoute() === '/carrinho') renderCart();
   if (currentRoute() === '/cantina') renderCanteen();
 });
 

@@ -3111,6 +3111,10 @@ body.modal-open {
   transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
 }
 
+.checkout-methods .payment-option[hidden] {
+  display: none;
+}
+
 .checkout-methods .payment-option:has(input:focus-visible) {
   box-shadow: var(--focus-ring);
 }
@@ -3203,4 +3207,8 @@ body.modal-open {
     justify-self: start;
     margin-left: 0;
   }
+}
+
+#checkout-student-login[hidden] {
+  display: none;
 }

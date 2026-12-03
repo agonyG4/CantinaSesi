@@ -44,7 +44,9 @@ Request:
 ```
 
 `payment_method` accepts `canteen` (the default for existing clients and orders),
-`pix` (copy and paste), and `pix_qr` (scan). It records the selected instructions.
+`pix` (copy and paste), `pix_qr` (scan), `pix_demo` (fake key), and
+`pix_qr_demo` (non-payable QR). It records the selected instructions. The demo
+methods never record payment as received.
 The canteen checks receipt of Pix before confirming the order.
 
 Response `201 Created` (with a `Location` header):

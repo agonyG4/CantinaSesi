@@ -5,13 +5,45 @@ export const paymentOptions = [
   ['canteen', 'Na cantina', 'Pague no balcão ao retirar seu pedido.'],
   ['pix', 'Pix Copia e Cola', 'Cole o código no aplicativo do seu banco.'],
   ['pix_qr', 'QR Code Pix', 'Escaneie o código pelo aplicativo do seu banco.'],
+  ['pix_demo', 'Chave Pix de teste', 'Copie uma chave fictícia, sem fazer pagamento.'],
+  ['pix_qr_demo', 'QR Code Pix de teste', 'Escaneie com a câmera. Não é um código de pagamento.'],
 ];
+
+export const demoPix = Object.freeze({
+  simulated: true,
+  key: 'CANTINA-SESI:CHAVE-PIX-FICTICIA',
+});
+
+export function isSimulatedPayment(method) {
+  return method === 'pix_demo' || method === 'pix_qr_demo';
+}
+
+export function checkoutPaymentOptions(pix, local) {
+  return paymentOptions.filter(([method]) => method === 'canteen'
+    || (pix?.simulated ? isSimulatedPayment(method)
+      : !local && pix?.code && (method === 'pix' || (method === 'pix_qr' && pix.qr))));
+}
 
 export function paymentLabel(method) {
   return (paymentOptions.find(([id]) => id === method) ?? paymentOptions[0])[1];
 }
 
 export function paymentInstructions(order, pix) {
+  if (isSimulatedPayment(order.payment_method)) {
+    const qr = order.payment_method === 'pix_qr_demo'
+      ? '<img class="payment-qr" width="184" height="184" src="/assets/pix-simulacao.png" alt="QR Code de demonstração que não permite pagamento" />'
+      : '';
+    return `<section class="payment-instructions" aria-label="Pix de simulação">
+      <h3>${paymentLabel(order.payment_method)}</h3>
+      <p><strong>Simulação. Não faça transferência.</strong> O valor exibido (${money(order.total)}) é só para teste.</p>
+      ${qr}
+      <label>Chave Pix fictícia
+        <textarea readonly rows="2" spellcheck="false" data-pix-code>${demoPix.key}</textarea>
+      </label>
+      <button class="small-red-button" type="button" data-copy-pix>Copiar chave fictícia</button>
+      <p class="payment-notice" role="status"></p>
+    </section>`;
+  }
   if (!['pix', 'pix_qr'].includes(order.payment_method)) return '';
   if (!pix?.code) return '<p class="payment-notice">Confirme os dados do Pix com a cantina antes de pagar.</p>';
 
@@ -34,14 +66,15 @@ export function bindPixCopy(container) {
   container.querySelector('[data-copy-pix]')?.addEventListener('click', async () => {
     const code = container.querySelector('[data-pix-code]');
     const status = container.querySelector('.payment-instructions [role="status"]');
+    const copiedMessage = code.value === demoPix.key ? 'Chave fictícia copiada.' : 'Código Pix copiado.';
     try {
       await navigator.clipboard.writeText(code.value);
-      status.textContent = 'Código Pix copiado.';
+      status.textContent = copiedMessage;
     } catch {
       code.focus();
       code.select();
       const copied = document.execCommand('copy');
-      status.textContent = copied ? 'Código Pix copiado.' : 'Código selecionado. Copie pelo menu do navegador.';
+      status.textContent = copied ? copiedMessage : 'Código selecionado. Copie pelo menu do navegador.';
     }
   });
 }
