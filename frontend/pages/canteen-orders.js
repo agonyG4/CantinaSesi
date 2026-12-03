@@ -1,440 +1,168 @@
-import { apiErrorMessage, apiRequest, getAccessToken, isLocalSession } from '../api.js';
+import { apiErrorMessage, apiRequest, isLocalSession } from '../api.js';
 import { pageShell } from '../lib/app-shell.js';
 import { escapeHtml } from '../lib/dom.js';
 import { money } from '../lib/format.js';
-import { orderStatusLabels, readLocalOrders, updateLocalOrderStatus } from '../lib/orders.js';
+import { readLocalOrders, updateLocalOrderStatus } from '../lib/orders.js';
 import { isSimulatedPayment, paymentLabel } from '../lib/payment.js';
-import { canDeliverPickup, matchesPickup, pickupCode, pickupName, validPickupName } from '../lib/pickup-lookup.js';
+import { findLocalPickup, pickupCode, validPickupCode } from '../lib/pickup-lookup.js';
 
-const stages = [
-  ['ready', 'Retirada'],
-  ['closed', 'Histórico'],
-];
-
-const isClosed = (order) => order.status === 'delivered' || order.status === 'cancelled';
-const canCancel = (order) => order.status === 'ready';
-const studentName = (order) => order.student_name || order.student_email || order.student_id || 'Aluno';
-const createdAt = (order) => order.created_at_ms ?? Date.parse(order.savedAt);
-const closedAt = (order) => order.closed_at_ms || Date.parse(order.updatedAt) || createdAt(order);
-const timeFormat = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
-const startOfToday = () => new Date().setHours(0, 0, 0, 0);
-
-const emptyStage = {
-  ready: 'Nenhum pedido pronto para retirada.',
-  closed: 'Nenhuma entrega ou cancelamento registrado hoje.',
-};
-
-async function loadBoard(since) {
-  if (isLocalSession()) {
-    return readLocalOrders()
-      .filter((order) => !isClosed(order) || closedAt(order) >= since)
-      .map((order) => isClosed(order) ? order : { ...order, status: 'ready' });
-  }
-  const response = await apiRequest(`/api/v1/canteen/orders?closed_since_ms=${since}`, {
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) throw new Error(await apiErrorMessage(response, 'Não foi possível consultar a fila.'));
-  const { items } = await response.json();
-  if (!Array.isArray(items)) throw new Error('A fila retornou um formato inválido.');
-  return items;
-}
-
-async function advanceOrder(order, status, paymentVerified) {
-  if (isLocalSession()) return updateLocalOrderStatus(order.id, status, paymentVerified);
-  const response = await apiRequest(`/api/v1/canteen/orders/${encodeURIComponent(order.id)}/status`, {
-    method: 'PATCH',
-    body: JSON.stringify({ status, payment_verified: paymentVerified }),
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) throw new Error(await apiErrorMessage(response, 'Não foi possível atualizar o pedido.'));
-  return response.json();
-}
-
-function boardMarkup() {
+function cardMarkup(order) {
+  const simulated = isSimulatedPayment(order.payment_method);
+  const needsPayment = !simulated && !order.payment_verified;
   return `
-    <section class="page-heading canteen-board-head">
-      <div><h1>Pedidos da cantina</h1><p>Encontre o pedido pelo código e registre a entrega no balcão.</p></div>
-      <div class="board-sync">
-        <span class="board-sync-state" id="board-sync-state" data-state="loading">Conectando</span>
-        <button class="board-button board-button--secondary" type="button" data-refresh-board>Atualizar fila</button>
-      </div>
-    </section>
-    <nav class="board-stages" aria-label="Visualização dos pedidos">
-      ${stages.map(([stage, label]) => `<button type="button" class="board-stage" data-stage="${stage}" aria-pressed="false">
-        <span>${label}</span><strong data-stage-count>0</strong>
-      </button>`).join('')}
-    </nav>
-    <section class="board-pickup" aria-labelledby="pickup-title" hidden>
-      <div class="board-pickup-intro">
-        <h2 id="pickup-title">Localizar pedido</h2>
-        <p id="board-pickup-help">Se o aluno estiver sem o código, busque pelo nome e confira a identidade no balcão.</p>
-      </div>
-      <form class="board-pickup-form">
-        <fieldset class="board-pickup-modes">
-          <legend>Buscar por</legend>
-          <label><input type="radio" name="pickup-mode" value="code" checked /> Código</label>
-          <label><input type="radio" name="pickup-mode" value="name" /> Nome do aluno</label>
-        </fieldset>
-        <label for="board-pickup-code" data-pickup-label>Código de retirada</label>
-        <div class="board-pickup-controls">
-          <input id="board-pickup-code" type="search" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="Ex.: X8T4" aria-describedby="board-pickup-help" />
-          <button class="board-button board-button--primary" type="submit">Buscar pedido</button>
-          <button class="board-button board-button--secondary" type="button" data-clear-pickup hidden>Limpar</button>
-        </div>
-      </form>
-    </section>
-    <div class="board-list-heading">
-      <h2 id="board-list-title"></h2>
-      <span id="board-list-count"></span>
-    </div>
-    <p class="board-feedback" role="status" id="board-feedback"></p>
-    <p class="board-lookup-note" id="board-lookup-note" role="status" hidden></p>
-    <p class="board-empty" id="board-empty">Carregando pedidos…</p>
-    <section class="board-orders" aria-labelledby="board-list-title"></section>
-    <dialog class="board-dialog" aria-labelledby="board-dialog-title" aria-describedby="board-dialog-text">
-      <form method="dialog">
-        <h2 id="board-dialog-title"></h2>
-        <p id="board-dialog-text"></p>
-        <div class="board-dialog-actions">
-          <button class="board-button board-button--secondary" value="dismiss" autofocus>Voltar</button>
-          <button class="board-button board-button--primary" value="accept"></button>
-        </div>
-      </form>
-    </dialog>`;
-}
-
-function orderCard(order, stage, search, offline) {
-  const canDeliver = canDeliverPickup(order, stage, search, offline);
-  const needsIdentity = search?.mode === 'name' || search?.ambiguous;
-  const actionMarkup = order.status !== 'ready' ? '' : offline
-    ? '<button class="board-button board-button--secondary" type="button" data-retry-pickup>Atualizar para entregar</button>'
-    : canDeliver
-      ? `<button class="board-button board-button--primary" type="button" data-order-action="delivered">${needsIdentity ? 'Conferir entrega' : 'Entregar pedido'}</button>`
-      : '<button class="board-button board-button--secondary" type="button" data-focus-pickup>Localizar para entregar</button>';
-  return `
-    <div class="board-order-header">
-      <div class="board-order-identity">
-        <span class="board-order-status">${escapeHtml(orderStatusLabels[order.status] ?? order.status)}</span>
-        <h3>${escapeHtml(studentName(order))}</h3>
-        <span class="board-order-age" data-order-age></span>
-      </div>
-      <div class="board-order-code"><span>Código de retirada</span><strong>${escapeHtml(order.pickup_code || '—')}</strong></div>
-    </div>
-    <ul class="board-order-items">${(order.items ?? []).map((item) => `
-      <li><strong>${escapeHtml(String(item.quantity))}×</strong><span>${escapeHtml(item.product_name || item.name || 'Item')}</span></li>
+    <header class="pickup-result-head">
+      <div><p class="pickup-found-label">Pronto para retirada</p><h2>${escapeHtml(order.student_name || 'Pedido localizado')}</h2></div>
+      <strong class="pickup-result-code" aria-label="Código de retirada">${escapeHtml(order.pickup_code)}</strong>
+    </header>
+    <ul class="pickup-result-items" aria-label="Itens do pedido">${(order.items ?? []).map((item) => `
+      <li><span>${escapeHtml(String(item.quantity))} ×</span><strong>${escapeHtml(item.product_name || item.name || 'Item')}</strong></li>
     `).join('')}</ul>
-    <div class="board-order-payment">
-      <div><span>${paymentLabel(order.payment_method)}</span>
-        <small class="${order.payment_verified ? 'is-verified' : ''}">${isSimulatedPayment(order.payment_method) ? 'Simulação, sem recebimento' : order.payment_verified ? 'Recebimento conferido' : 'Recebimento não conferido'}</small>
-      </div>
-      <strong>${money(order.total || 0)}</strong>
-    </div>
-    <p class="board-order-error" data-order-error hidden></p>
-    ${actionMarkup ? `<div class="board-order-actions">${actionMarkup}
-      ${canCancel(order) && !offline ? '<button class="board-button board-button--quiet" type="button" data-order-action="cancelled">Cancelar pedido</button>' : ''}
-    </div>` : ''}`;
+    <div class="pickup-result-total"><span>${escapeHtml(paymentLabel(order.payment_method))}</span><strong>${money(order.total || 0)}</strong></div>
+    ${needsPayment ? `<label class="pickup-payment-check"><input type="checkbox" data-pickup-payment /> <span>Confirmei o recebimento de ${money(order.total || 0)}.</span></label>`
+      : `<p class="pickup-result-note">${simulated ? 'Pix de teste. Não cobre nem registre pagamento.' : 'Pagamento já conferido.'}</p>`}
+    <button class="primary-action" type="button" data-pickup-deliver${needsPayment ? ' disabled' : ''}>Entregar pedido</button>`;
 }
 
-function relativeOrderTime(order) {
-  const timestamp = isClosed(order) ? closedAt(order) : createdAt(order);
-  if (!Number.isFinite(timestamp) || timestamp <= 0) return '';
-  if (isClosed(order)) return `Às ${timeFormat.format(timestamp)}`;
-  const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60000));
-  if (!minutes) return 'Agora';
-  if (minutes < 60) return `Há ${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return `Há ${hours} h${rest ? ` ${rest} min` : ''}`;
-}
+export function renderCanteenOrders({ onSessionExpired } = {}) {
+  const local = isLocalSession();
+  const expected = local ? 6 : 4;
+  pageShell('canteen-pickup', `
+    <div class="pickup-desk">
+      <header class="page-heading pickup-desk-heading">
+        <p class="section-kicker">BALCÃO DA CANTINA</p>
+        <h1>Retirada de pedidos</h1>
+        <p>Digite o código que o aluno mostrou. Só o pedido correspondente será exibido.</p>
+      </header>
+      <form class="pickup-desk-form">
+        <label for="staff-pickup-code">Código de retirada</label>
+        <div class="pickup-desk-controls">
+          <input id="staff-pickup-code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="${local ? 'A2B4C6' : 'A2B4'}" aria-describedby="staff-pickup-hint" />
+          <button class="primary-action" type="submit">Buscar pedido</button>
+        </div>
+        <p class="pickup-hint" id="staff-pickup-hint">A busca começa após os ${expected} caracteres.</p>
+      </form>
+      <p class="pickup-desk-feedback" role="status" aria-live="polite"></p>
+      <section class="pickup-desk-result" aria-label="Pedido localizado" hidden></section>
+    </div>`, { role: 'canteen' });
 
-function confirmAction(dialog, { title, text, label }) {
-  dialog.querySelector('h2').textContent = title;
-  dialog.querySelector('p').textContent = text;
-  dialog.querySelector('[value="accept"]').textContent = label;
-  dialog.returnValue = '';
-  return new Promise((resolve) => {
-    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'accept'), { once: true });
-    dialog.showModal();
-  });
-}
+  const form = document.querySelector('.pickup-desk-form');
+  const input = form.querySelector('input');
+  const status = document.querySelector('.pickup-desk-feedback');
+  const result = document.querySelector('.pickup-desk-result');
+  let activeLookup = null;
+  let selected = null;
+  let delivering = false;
 
-export function renderCanteenOrders({ initialStage = 'ready', onSessionExpired } = {}) {
-  pageShell('canteen-pickup', boardMarkup(), { role: 'canteen' });
-  const board = document.querySelector('.board-orders');
-  const stageNav = document.querySelector('.board-stages');
-  const pickup = document.querySelector('.board-pickup');
-  const lookup = document.querySelector('.board-pickup-form');
-  const codeInput = document.querySelector('#board-pickup-code');
-  const clearCode = document.querySelector('[data-clear-pickup]');
-  const modeLabel = lookup.querySelector('[data-pickup-label]');
-  const refreshButton = document.querySelector('[data-refresh-board]');
-  const syncState = document.querySelector('#board-sync-state');
-  const listTitle = document.querySelector('#board-list-title');
-  const listCount = document.querySelector('#board-list-count');
-  const lookupNote = document.querySelector('#board-lookup-note');
-  const empty = document.querySelector('#board-empty');
-  const feedback = document.querySelector('#board-feedback');
-  const dialog = document.querySelector('.board-dialog');
-  const cards = new Map();
-  const busy = new Set();
-  const errors = new Map();
-  let orders = new Map();
-  let stage = initialStage;
-  let mode = 'code';
-  let search = null;
-  let invalidName = false;
-  let refreshVersion = 0;
-  let synced = false;
-  let offline = false;
-
-  function render() {
-    const today = startOfToday();
-    const all = [...orders.values()].filter((order) => !isClosed(order) || closedAt(order) >= today);
-    const ready = all.filter((order) => order.status === 'ready');
-    const closed = all.filter(isClosed);
-    for (const filter of stageNav.querySelectorAll('[data-stage]')) {
-      const view = filter.dataset.stage;
-      const count = view === 'closed' ? closed.length : ready.length;
-      filter.querySelector('[data-stage-count]').textContent = count;
-      filter.setAttribute('aria-pressed', String(stage === view));
-    }
-    pickup.hidden = stage !== 'ready';
-    clearCode.hidden = !codeInput.value;
-    const lookingUp = stage === 'ready' && search;
-    const visible = stage === 'ready' && invalidName ? []
-      : lookingUp ? all.filter((order) => matchesPickup(order, search))
-      : stage === 'closed' ? closed : ready;
-    const cardSearch = lookingUp ? { ...search, ambiguous: visible.length > 1 } : null;
-    const sorted = visible.sort((left, right) => isClosed(left) && isClosed(right)
-      ? (closedAt(right) || 0) - (closedAt(left) || 0)
-      : Number(isClosed(left)) - Number(isClosed(right)) || (createdAt(left) || 0) - (createdAt(right) || 0));
-    listTitle.textContent = lookingUp ? 'Resultado da busca' : stage === 'ready'
-      ? 'Prontos para retirada' : 'Histórico de hoje';
-    listCount.textContent = `${sorted.length} ${sorted.length === 1 ? 'pedido' : 'pedidos'}`;
-    let note = '';
-    if (stage === 'ready' && invalidName) {
-      note = 'Digite pelo menos três caracteres do nome do aluno.';
-    } else if (lookingUp && offline) {
-      note = search.mode === 'name'
-        ? 'A busca mostra a última fila carregada. Atualize a fila antes de entregar pelo nome.'
-        : 'A busca mostra a última fila carregada. Confira a conexão para registrar a entrega.';
-    } else if (lookingUp && synced && !sorted.length) {
-      note = search.mode === 'name' ? 'Nenhum pedido pronto para esse nome.' : `Nenhum pedido com o código ${search.value}.`;
-    } else if (lookingUp && sorted.length > 1) {
-      note = search.mode === 'name'
-        ? 'Há mais de um pedido para esse nome. Confira o aluno e os itens antes de escolher.'
-        : 'Mais de um pedido usa esse código. Confira o nome do aluno antes de entregar.';
-    } else if (lookingUp && search.mode === 'name' && sorted.length) {
-      note = 'Confira a identidade do aluno e os itens antes de registrar a entrega.';
-    }
-    if (lookupNote.textContent !== note) lookupNote.textContent = note;
-    lookupNote.hidden = !note;
-    empty.hidden = sorted.length > 0 || Boolean(note);
-    empty.textContent = !synced ? (offline ? 'Fila indisponível. Tente atualizar.' : 'Carregando pedidos…')
-      : emptyStage[stage];
-
-    const focused = document.activeElement;
-    const focusedCard = focused?.closest('.board-order');
-    const kept = new Set(sorted.map((order) => order.id));
-    for (const [id, entry] of cards) {
-      if (kept.has(id)) continue;
-      entry.node.remove();
-      cards.delete(id);
-    }
-    let cursor = board.firstElementChild;
-    for (const order of sorted) {
-      const key = JSON.stringify([order, stage, cardSearch, offline]);
-      let entry = cards.get(order.id);
-      if (!entry) {
-        const node = document.createElement('article');
-        node.className = 'board-order';
-        node.dataset.orderId = order.id;
-        entry = { node };
-        cards.set(order.id, entry);
-      }
-      const { node } = entry;
-      if (key !== entry.key) {
-        node.dataset.status = order.status;
-        node.innerHTML = orderCard(order, stage, cardSearch, offline);
-        entry.key = key;
-      }
-      if (node !== cursor) board.insertBefore(node, cursor);
-      cursor = node.nextElementSibling;
-      const age = node.querySelector('[data-order-age]');
-      const ageLabel = relativeOrderTime(order);
-      if (age.textContent !== ageLabel) age.textContent = ageLabel;
-      const error = node.querySelector('[data-order-error]');
-      error.textContent = errors.get(order.id) ?? '';
-      error.hidden = !error.textContent;
-      if (busy.has(order.id)) node.setAttribute('aria-busy', 'true');
-      else node.removeAttribute('aria-busy');
-      for (const button of node.querySelectorAll('[data-order-action]')) {
-        if (busy.has(order.id)) button.setAttribute('aria-disabled', 'true');
-        else button.removeAttribute('aria-disabled');
-      }
-    }
-    if (focusedCard && !focused.isConnected && board.isConnected) {
-      const replacement = cards.get(focusedCard.dataset.orderId)?.node.querySelector(
-        '[data-order-action]:not([data-order-action="cancelled"]), [data-focus-pickup]',
-      );
-      const fallback = stage === 'ready' ? codeInput : stageNav.querySelector(`[data-stage="${stage}"]`);
-      (replacement ?? fallback)?.focus({ preventScroll: true });
-    }
+  function message(value, state = '') {
+    status.textContent = value;
+    status.dataset.state = state;
   }
 
-  function clearLookup() {
-    search = null;
-    invalidName = false;
-    codeInput.value = '';
-    codeInput.removeAttribute('aria-invalid');
+  function clearResult() {
+    selected = null;
+    result.replaceChildren();
+    result.hidden = true;
   }
 
-  function selectStage(next) {
-    stage = next;
-    clearLookup();
-    feedback.textContent = '';
-    render();
-    if (stage === 'ready') codeInput.focus();
+  async function request(action, body, signal = AbortSignal.timeout(8000)) {
+    const response = await apiRequest(`/api/v1/canteen/pickup/${action}`, {
+      method: 'POST', body: JSON.stringify(body), signal,
+    });
+    if (response.status === 401) {
+      onSessionExpired?.();
+      return null;
+    }
+    if (response.status === 404) throw new Error('Nenhum pedido disponível com esse código.');
+    if (!response.ok) throw new Error(await apiErrorMessage(response, 'Não foi possível consultar a retirada.'));
+    return response.json();
   }
 
-  async function refresh() {
-    const version = ++refreshVersion;
+  async function lookup(showIncomplete) {
+    if (delivering) return;
+    const code = pickupCode(input.value);
+    input.value = code;
+    // Enter after an auto lookup does not repeat the request.
+    if (activeLookup?.code === code || selected?.code === code) return;
+    activeLookup?.controller.abort();
+    activeLookup = null;
+    clearResult();
+    message('');
+    input.removeAttribute('aria-invalid');
+    if (!validPickupCode(code, local)) {
+      if (showIncomplete || code.length >= expected) {
+        input.setAttribute('aria-invalid', 'true');
+        message(`Digite o código completo de ${expected} caracteres, usando apenas letras e números.`, 'error');
+      }
+      return;
+    }
+
+    const current = { code, controller: new AbortController() };
+    activeLookup = current;
+    message('Buscando pedido…');
     try {
-      const items = await loadBoard(startOfToday());
-      if (version !== refreshVersion || !board.isConnected) return;
-      const refreshed = new Map(items.map((order) => [order.id, order]));
-      for (const id of busy) {
-        if (orders.has(id)) refreshed.set(id, orders.get(id));
-      }
-      orders = refreshed;
-      synced = true;
-      offline = false;
-      syncState.dataset.state = 'live';
-      syncState.textContent = `Sincronizado às ${timeFormat.format(Date.now())}`;
-    } catch {
-      if (version !== refreshVersion || !board.isConnected) return;
-      if (!getAccessToken()) { onSessionExpired?.(); return; }
-      offline = true;
-      syncState.dataset.state = 'offline';
-      syncState.textContent = synced ? 'Fila desatualizada' : 'Sem conexão com a fila';
-    }
-    render();
-  }
-
-  async function poll() {
-    if (!board.isConnected) return;
-    if (!document.hidden) await refresh();
-    if (board.isConnected) window.setTimeout(poll, 5000);
-  }
-
-  stageNav.addEventListener('click', (event) => {
-    const filter = event.target.closest('[data-stage]');
-    if (filter) selectStage(filter.dataset.stage);
-  });
-  lookup.addEventListener('change', (event) => {
-    if (event.target.name !== 'pickup-mode') return;
-    mode = event.target.value;
-    clearLookup();
-    const byName = mode === 'name';
-    modeLabel.textContent = byName ? 'Nome do aluno' : 'Código de retirada';
-    codeInput.placeholder = byName ? 'Digite nome ou sobrenome' : 'Ex.: X8T4';
-    codeInput.maxLength = byName ? 160 : 24;
-    codeInput.autocapitalize = byName ? 'words' : 'characters';
-    codeInput.dataset.mode = mode;
-    render();
-  });
-  lookup.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const value = mode === 'name' ? pickupName(codeInput.value) : pickupCode(codeInput.value);
-    invalidName = mode === 'name' && Boolean(codeInput.value.trim()) && !validPickupName(value);
-    if (invalidName) codeInput.setAttribute('aria-invalid', 'true');
-    if (mode === 'code') codeInput.value = value;
-    search = value && !invalidName ? { mode, value } : null;
-    render();
-    if (search) void refresh();
-  });
-  codeInput.addEventListener('input', () => {
-    search = null;
-    invalidName = false;
-    codeInput.removeAttribute('aria-invalid');
-    render();
-  });
-  clearCode.addEventListener('click', () => selectStage('ready'));
-  refreshButton.addEventListener('click', refresh);
-
-  board.addEventListener('click', async (event) => {
-    if (event.target.closest('[data-retry-pickup]')) { void refresh(); return; }
-    if (event.target.closest('[data-focus-pickup]')) { selectStage('ready'); return; }
-    const button = event.target.closest('[data-order-action]');
-    const order = button && orders.get(button.closest('.board-order').dataset.orderId);
-    if (!order || busy.has(order.id) || dialog.open) return;
-    const target = button.dataset.orderAction;
-    const cancelled = target === 'cancelled';
-    if (offline || (cancelled ? !canCancel(order) : target !== 'delivered' || !canDeliverPickup(order, stage, search, offline))) return;
-    const namePickup = target === 'delivered' && search?.mode === 'name';
-    const duplicateCode = target === 'delivered' && search?.mode === 'code'
-      && [...orders.values()].filter((entry) => matchesPickup(entry, search)).length > 1;
-    const needsIdentity = namePickup || duplicateCode;
-    const verifyPayment = !cancelled && !isSimulatedPayment(order.payment_method) && !order.payment_verified;
-    if (cancelled || verifyPayment || needsIdentity) {
-      const heading = `${studentName(order)} · código ${order.pickup_code || '—'}`;
-      const accepted = await confirmAction(dialog, cancelled ? {
-        title: 'Cancelar pedido?',
-        text: `${heading}. O aluno verá o cancelamento no acompanhamento.`,
-        label: 'Cancelar pedido',
-      } : needsIdentity ? {
-        title: namePickup ? 'Confirmar retirada por nome?' : 'Este código aparece em mais de um pedido',
-        text: `${heading}. Confira a identidade do aluno e os itens do pedido antes de entregar.${
-          verifyPayment ? ` Confirme também o recebimento de ${money(order.total || 0)} por ${paymentLabel(order.payment_method)}.` : ''
-        }`,
-        label: verifyPayment ? 'Confirmar pagamento e entrega' : 'Confirmar identificação e entrega',
-      } : {
-        title: 'Conferir recebimento',
-        text: `${heading}. Confirme somente após conferir o recebimento de ${money(order.total || 0)} por ${paymentLabel(order.payment_method)}.`,
-        label: 'Registrar pagamento e entrega',
-      });
-      if (!accepted || !board.isConnected) return;
-      const current = orders.get(order.id);
-      if (offline || current?.status !== order.status || (!cancelled && !canDeliverPickup(current, stage, search, offline))) {
-        feedback.dataset.state = 'error';
-        feedback.textContent = offline
-          ? 'A fila perdeu a conexão. Atualize antes de registrar a entrega.'
-          : 'A fila mudou enquanto você conferia o pedido. Confira a etapa atual.';
+      const order = local ? findLocalPickup(readLocalOrders(), code) : await request('lookup', { code }, AbortSignal.any([
+        current.controller.signal, AbortSignal.timeout(8000),
+      ]));
+      if (activeLookup !== current || !form.isConnected || pickupCode(input.value) !== code) return;
+      if (order?.status !== 'ready' || pickupCode(order.pickup_code) !== code) {
+        message('Nenhum pedido disponível com esse código.', 'error');
         return;
       }
-    }
-
-    busy.add(order.id);
-    errors.delete(order.id);
-    refreshVersion++;
-    feedback.textContent = '';
-    feedback.dataset.state = '';
-    render();
-    try {
-      const updated = await advanceOrder(order, target, verifyPayment);
-      if (!board.isConnected) return;
-      refreshVersion++;
-      orders.set(order.id, updated);
-      const message = cancelled ? 'Pedido cancelado' : 'Entrega registrada';
-      feedback.textContent = `${message}. Código ${order.pickup_code || '—'}.`;
-      if (target === 'delivered' && stage === 'ready' && search?.mode === 'code' && search.value === pickupCode(order.pickup_code)) {
-        codeInput.focus({ preventScroll: true });
-        codeInput.select();
-      }
+      selected = { code, order };
+      result.innerHTML = cardMarkup(order);
+      result.hidden = false;
+      message('Pedido encontrado.', 'success');
     } catch (error) {
-      const message = error.message || 'Não foi possível atualizar o pedido.';
-      errors.set(order.id, message);
-      feedback.textContent = message;
-      feedback.dataset.state = 'error';
+      if (activeLookup !== current || !form.isConnected || current.controller.signal.aborted) return;
+      message(error.message || 'Não foi possível buscar o pedido. Tente novamente.', 'error');
     } finally {
-      busy.delete(order.id);
-      if (board.isConnected) {
-        render();
-        void refresh();
+      if (activeLookup === current) activeLookup = null;
+    }
+  }
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void lookup(true);
+  });
+  input.addEventListener('input', (event) => { if (!event.isComposing) void lookup(false); });
+  input.addEventListener('compositionend', () => { void lookup(false); });
+  result.addEventListener('change', (event) => {
+    if (event.target.matches('[data-pickup-payment]')) result.querySelector('[data-pickup-deliver]').disabled = !event.target.checked;
+  });
+  result.addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-pickup-deliver]');
+    if (!button || !selected || delivering) return;
+    const { code, order } = selected;
+    const verify = result.querySelector('[data-pickup-payment]');
+    if (verify && !verify.checked) return;
+    delivering = true;
+    button.disabled = true;
+    input.disabled = true;
+    if (verify) verify.disabled = true;
+    message('Registrando a entrega…');
+    try {
+      const payment_verified = !isSimulatedPayment(order.payment_method) && Boolean(verify?.checked);
+      const updated = local
+        ? updateLocalOrderStatus(findLocalPickup(readLocalOrders(), code)?.id, 'delivered', payment_verified)
+        : await request('deliver', payment_verified ? { code, payment_verified } : { code });
+      if (!form.isConnected) return;
+      if (updated?.status !== 'delivered' || pickupCode(updated.pickup_code) !== code) {
+        throw new Error('Não foi possível confirmar a entrega. Busque o código novamente.');
+      }
+      input.value = '';
+      clearResult();
+      message('Entrega registrada. Pode digitar o próximo código.', 'success');
+    } catch (error) {
+      if (!form.isConnected) return;
+      clearResult();
+      message(error.message || 'Não foi possível registrar a entrega. Busque o código novamente.', 'error');
+    } finally {
+      delivering = false;
+      if (form.isConnected) {
+        input.disabled = false;
+        input.focus({ preventScroll: true });
+        input.select();
       }
     }
   });
-
-  render();
-  void poll();
 }

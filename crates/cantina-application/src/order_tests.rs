@@ -529,7 +529,7 @@ async fn students_cannot_read_someone_elses_order() {
 }
 
 #[tokio::test]
-async fn canteen_staff_can_read_any_order() {
+async fn canteen_staff_can_read_only_by_exact_pickup_code() {
     let (service, _, _) = seeded_service();
     service
         .create_order(
@@ -542,8 +542,14 @@ async fn canteen_staff_can_read_any_order() {
         .await
         .unwrap();
 
+    assert!(matches!(
+        service
+            .get_order(&canteen_principal(), OrderId::new("order_1"))
+            .await,
+        Err(ApplicationError::NotFound { .. })
+    ));
     let dto = service
-        .get_order(&canteen_principal(), OrderId::new("order_1"))
+        .lookup_pickup(&canteen_principal(), "a7f2")
         .await
         .unwrap();
     assert_eq!(dto.id.as_str(), "order_1");

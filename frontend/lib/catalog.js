@@ -103,7 +103,9 @@ export function normalizeProduct(product) {
     category: CATEGORY_LABELS[categoryId] || product.category || 'Lanche',
     categoryId,
     image: product.has_photo === true ? productPhotoPath(product.id) : productImage(product),
-    tone: product.tone || productTone(product, categoryId),
+    tone: String(product.id).toLowerCase().replace(/^product_/, '').replace(/_/g, '-') === 'pao-de-queijo'
+      ? 'clear'
+      : product.tone || productTone(product, categoryId),
   };
 }
 

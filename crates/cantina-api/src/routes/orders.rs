@@ -230,7 +230,7 @@ async fn create_order(
 /// `GET /api/v1/orders/{id}`
 ///
 /// Students may read orders for them; guardians may read orders they placed.
-/// Canteen staff and admins may read any order.
+/// Administrators may read any order; counter staff must use the pickup code.
 #[utoipa::path(
     get,
     path = "/api/v1/orders/{id}",

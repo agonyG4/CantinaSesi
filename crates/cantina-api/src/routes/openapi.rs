@@ -11,7 +11,9 @@ use super::auth::{
     AuthenticationResponse, GuardianChildResponse, GuardianInviteResponse, LoginRequest,
     RegisterGuardianRequest, RegisterRequest, UserResponse,
 };
-use super::canteen::{CanteenOrderListResponse, UpdateOrderStatusRequest};
+use super::canteen::{
+    CanteenOrderListResponse, PickupDeliveryRequest, PickupLookupRequest, UpdateOrderStatusRequest,
+};
 use super::categories::{
     CategoryListResponse, CategoryResponse, CreateCategoryRequest, UpdateCategoryRequest,
 };
@@ -61,6 +63,8 @@ use crate::error::{ErrorBody, ErrorResponse};
         super::orders::get_order,
         super::orders::popular_products,
         super::canteen::list_orders,
+        super::canteen::pickup_lookup,
+        super::canteen::pickup_deliver,
         super::canteen::update_status,
     ),
     components(schemas(
@@ -91,6 +95,8 @@ use crate::error::{ErrorBody, ErrorResponse};
         OrderListResponse,
         PopularProductsResponse,
         CanteenOrderListResponse,
+        PickupDeliveryRequest,
+        PickupLookupRequest,
         UpdateOrderStatusRequest,
         ErrorResponse,
         ErrorBody,
