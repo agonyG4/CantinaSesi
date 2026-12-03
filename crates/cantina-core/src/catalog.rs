@@ -1,6 +1,7 @@
 //! Product catalog concepts.
 
 use std::fmt;
+use std::sync::Arc;
 
 /// Maximum allowed length (in Unicode characters) of a product name.
 pub const MAX_PRODUCT_NAME_CHARS: usize = 120;
@@ -161,6 +162,9 @@ fn validate_category_name(name: &str) -> Result<(), CatalogError> {
     Ok(())
 }
 
+/// Maximum encoded size of an uploaded product photo.
+pub const MAX_PRODUCT_PHOTO_BYTES: usize = 512 * 1024;
+
 /// A product that can be ordered from the cafeteria.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Product {
@@ -172,6 +176,8 @@ pub struct Product {
     price: u64,
     category_id: CategoryId,
     available: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    photo: Option<Arc<Vec<u8>>>,
 }
 
 impl Product {
@@ -198,6 +204,7 @@ impl Product {
             price,
             category_id,
             available,
+            photo: None,
         })
     }
 
@@ -228,6 +235,16 @@ impl Product {
     /// No other field is modified.
     pub fn set_available(&mut self, available: bool) {
         self.available = available;
+    }
+
+    /// Attaches a validated JPEG photo to this product.
+    pub fn set_photo(&mut self, photo: Arc<Vec<u8>>) {
+        self.photo = Some(photo);
+    }
+
+    /// Returns the stored JPEG, if any.
+    pub fn photo(&self) -> Option<&Arc<Vec<u8>>> {
+        self.photo.as_ref()
     }
 
     /// Returns the product identifier.

@@ -2046,3 +2046,75 @@ async fn invited_student_can_sign_in_with_the_registered_account() {
     let (status, _, _) = post(&app, "/api/v1/auth/register", details).await;
     assert_eq!(status, StatusCode::CONFLICT);
 }
+
+#[tokio::test]
+async fn product_photo_replacement_is_staff_only_and_publicly_readable() {
+    const PATH: &str = "/api/v1/products/product_coxinha/photo";
+    let app = router().await;
+    let student = student_token(&app).await;
+    let canteen = canteen_token(&app).await;
+    let jpeg = vec![0xff, 0xd8, 0xff, 0xe0, 0xff, 0xd9];
+    let put = |token: &str, mime: &str, data: Vec<u8>| {
+        Request::builder()
+            .method("PUT")
+            .uri(PATH)
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", mime)
+            .body(Body::from(data))
+            .unwrap()
+    };
+
+    let denied = app
+        .clone()
+        .oneshot(put(&student, "image/jpeg", jpeg.clone()))
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    let invalid = app
+        .clone()
+        .oneshot(put(&canteen, "image/jpeg", b"not an image".to_vec()))
+        .await
+        .unwrap();
+    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let over_limit = app
+        .clone()
+        .oneshot(put(&canteen, "image/jpeg", vec![0; 512 * 1024 + 1]))
+        .await
+        .unwrap();
+    assert_eq!(over_limit.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let missing = app
+        .clone()
+        .oneshot(Request::builder().uri(PATH).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    let saved = app
+        .clone()
+        .oneshot(put(&canteen, "image/jpeg", jpeg.clone()))
+        .await
+        .unwrap();
+    assert_eq!(saved.status(), StatusCode::OK);
+    let saved: Value =
+        serde_json::from_slice(&saved.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(saved["has_photo"], true);
+    assert!(saved.get("photo").is_none());
+    assert_eq!(saved["name"], "Coxinha de frango");
+
+    let fetched = app
+        .oneshot(Request::builder().uri(PATH).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(fetched.status(), StatusCode::OK);
+    assert_eq!(fetched.headers()["content-type"], "image/jpeg");
+    assert_eq!(fetched.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(
+        fetched
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .as_ref(),
+        jpeg
+    );
+}

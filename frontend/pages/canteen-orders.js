@@ -3,7 +3,7 @@ import { pageShell } from '../lib/app-shell.js';
 import { escapeHtml } from '../lib/dom.js';
 import { money } from '../lib/format.js';
 import { orderStatusLabels, readLocalOrders, updateLocalOrderStatus } from '../lib/orders.js';
-import { paymentLabel } from '../lib/payment.js';
+import { isSimulatedPayment, paymentLabel } from '../lib/payment.js';
 
 const stages = [
   ['active', 'Ativos'],
@@ -136,7 +136,7 @@ function orderCard(order, stage, code) {
     `).join('')}</ul>
     <div class="board-order-payment">
       <div><span>${paymentLabel(order.payment_method)}</span>
-        <small class="${order.payment_verified ? 'is-verified' : ''}">${order.payment_verified ? 'Recebimento conferido' : 'Recebimento não conferido'}</small>
+        <small class="${order.payment_verified ? 'is-verified' : ''}">${isSimulatedPayment(order.payment_method) ? 'Simulação, sem recebimento' : order.payment_verified ? 'Recebimento conferido' : 'Recebimento não conferido'}</small>
       </div>
       <strong>${money(order.total || 0)}</strong>
     </div>
@@ -346,7 +346,8 @@ export function renderCanteenOrders({ initialStage = 'active', onSessionExpired 
     const cancelled = target === 'cancelled';
     if (cancelled ? !canCancel(order) : nextActions[order.status]?.[0] !== target) return;
     if (target === 'delivered' && (stage !== 'ready' || !code || code !== pickupCode(order.pickup_code))) return;
-    const verifyPayment = !order.payment_verified && (target === 'delivered'
+    const verifyPayment = !isSimulatedPayment(order.payment_method)
+      && !order.payment_verified && (target === 'delivered'
       || (target === 'confirmed' && ['pix', 'pix_qr'].includes(order.payment_method)));
     if (cancelled || verifyPayment) {
       const heading = `${studentName(order)} · código ${order.pickup_code || '—'}`;

@@ -171,3 +171,14 @@ Human mode prints the returned product/category using the same formatting as
 
 Storage is in-memory only. Mutations apply to the running process and data
 disappears when the API restarts. See ADR 0003 for the intended migration path.
+
+### Foto do produto
+
+Em **Gerenciar cardápio**, abra um produto, escolha um JPG, PNG ou WebP e clique
+em **Salvar foto**. O navegador reduz a foto e envia um JPEG de até 512 KiB.
+A foto fica gravada no catálogo compartilhado, separada dos dados da listagem.
+
+- `PUT /api/v1/products/{id}/photo`: corpo JPEG (`Content-Type: image/jpeg`),
+  com autenticação de cantina ou administrador. Retorna o produto atualizado.
+- `GET /api/v1/products/{id}/photo`: devolve o JPEG quando houver uma foto.
+  O campo `has_photo` indica isso nas respostas de produto.

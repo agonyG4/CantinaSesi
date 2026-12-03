@@ -1,8 +1,9 @@
 //! Product endpoints.
 
-use axum::extract::rejection::QueryRejection;
+use axum::body::Bytes;
+use axum::extract::rejection::{BytesRejection, QueryRejection};
 use axum::extract::{Path, Query, Request, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch};
 use axum::{Json, Router};
@@ -12,7 +13,7 @@ use utoipa::ToSchema;
 use cantina_application::catalog::{
     CreateProductCommand, ListProductsQuery, SetProductAvailabilityCommand, UpdateProductCommand,
 };
-use cantina_core::catalog::{CategoryId, ProductId};
+use cantina_core::catalog::{CategoryId, MAX_PRODUCT_PHOTO_BYTES, ProductId};
 
 use super::auth::{AuthenticatedSession, RequestId};
 use crate::error::{ApiError, ErrorResponse, extract_request_id};
@@ -28,6 +29,7 @@ pub struct ProductResponse {
     price: u64,
     category_id: String,
     available: bool,
+    has_photo: bool,
 }
 
 impl From<cantina_application::catalog::ProductDto> for ProductResponse {
@@ -39,6 +41,7 @@ impl From<cantina_application::catalog::ProductDto> for ProductResponse {
             price: dto.price,
             category_id: dto.category_id.to_string(),
             available: dto.available,
+            has_photo: dto.has_photo,
         }
     }
 }
@@ -318,11 +321,67 @@ async fn set_product_availability(
     Ok(Json(updated.into()))
 }
 
+async fn get_product_photo(
+    State(state): State<AppState>,
+    RequestId(request_id): RequestId,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let photo = state
+        .catalog
+        .get_product_photo(ProductId::new(id))
+        .await
+        .map_err(|err| ApiError::from(err).with_request_id(request_id))?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/jpeg"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        Bytes::copy_from_slice(photo.as_slice()),
+    )
+        .into_response())
+}
+
+async fn set_product_photo(
+    State(state): State<AppState>,
+    RequestId(request_id): RequestId,
+    AuthenticatedSession(context): AuthenticatedSession,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<ProductResponse>, ApiError> {
+    let invalid = || {
+        ApiError::response_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "INVALID_PRODUCT_PHOTO",
+            "Envie uma foto JPEG de até 512 KB.",
+        )
+        .with_request_id(request_id.clone())
+    };
+    let body = body.map_err(|_| invalid())?;
+    if headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        != Some("image/jpeg")
+        || body.len() < 5
+        || !body.starts_with(&[0xff, 0xd8, 0xff])
+        || !body.ends_with(&[0xff, 0xd9])
+    {
+        return Err(invalid());
+    }
+    let updated = state
+        .catalog
+        .set_product_photo(&context.principal, ProductId::new(id), body.to_vec())
+        .await
+        .map_err(|err| ApiError::from(err).with_request_id(request_id))?;
+    Ok(Json(updated.into()))
+}
+
 /// Prepares the products router.
 ///
 /// Public reads require no authentication; write routes require a valid bearer
 /// token and enforce role policy in the application layer. Bodies are bounded
-/// to 32 KiB; oversized payloads receive the stable `INVALID_REQUEST_BODY`.
+/// to 32 KiB for JSON edits and 512 KiB for binary JPEG uploads.
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list_products).post(create_product))
@@ -332,4 +391,14 @@ pub fn router() -> Router<AppState> {
             patch(set_product_availability),
         )
         .layer(axum::extract::DefaultBodyLimit::max(32 * 1024))
+        .merge(
+            Router::new()
+                .route(
+                    "/{product_id}/photo",
+                    get(get_product_photo).put(set_product_photo),
+                )
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    MAX_PRODUCT_PHOTO_BYTES,
+                )),
+        )
 }

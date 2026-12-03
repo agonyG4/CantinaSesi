@@ -177,6 +177,17 @@ pub enum PaymentMethod {
     Canteen,
     Pix,
     PixQr,
+    /// Non-payable, fictitious key for demonstrating checkout.
+    PixDemo,
+    /// Non-payable QR code for demonstrating checkout.
+    PixQrDemo,
+}
+
+impl PaymentMethod {
+    /// Returns true for instructions that cannot collect funds.
+    pub fn is_simulated(self) -> bool {
+        matches!(self, Self::PixDemo | Self::PixQrDemo)
+    }
 }
 
 /// A student order placed at the cafeteria.
@@ -244,7 +255,9 @@ impl Order {
 
     /// Records a successful payment check by the cafeteria staff.
     pub fn verify_payment(&mut self) {
-        self.payment_verified = true;
+        if !self.payment_method.is_simulated() {
+            self.payment_verified = true;
+        }
     }
 
     /// Time the order was delivered or cancelled, if recorded.
@@ -348,7 +361,7 @@ mod tests {
     use crate::catalog::ProductId;
     use crate::users::UserId;
 
-    use super::{Order, OrderError, OrderId, OrderItem, OrderStatus, PickupCode};
+    use super::{Order, OrderError, OrderId, OrderItem, OrderStatus, PaymentMethod, PickupCode};
 
     fn sample_order() -> Order {
         Order::new(
@@ -359,6 +372,19 @@ mod tests {
             SystemTime::UNIX_EPOCH,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn simulated_pix_never_records_receipt() {
+        for method in [PaymentMethod::PixDemo, PaymentMethod::PixQrDemo] {
+            let mut order = sample_order().with_payment_method(method);
+            order.verify_payment();
+            assert!(!order.payment_verified());
+        }
+
+        let mut real = sample_order().with_payment_method(PaymentMethod::PixQr);
+        real.verify_payment();
+        assert!(real.payment_verified());
     }
 
     /// Returns a sample order moved to `status` through a legal path.

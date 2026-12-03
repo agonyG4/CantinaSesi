@@ -5,6 +5,7 @@
 //! ar e é regenerado por `scripts/sync-catalog.mjs`; não deve ser editado à mão.
 
 import { apiErrorMessage, apiRequest, isLocalSession } from '../api.js';
+import { productPhotoPath } from './product-photo.js';
 import { readJson, CATALOG_OVERRIDES_KEY } from './storage.js';
 
 export const CATEGORY_LABELS = { snacks: 'Lanche', drinks: 'Bebida', bakery: 'Padaria', sweets: 'Doce', healthy: 'Saudável' };
@@ -101,7 +102,7 @@ export function normalizeProduct(product) {
     ...product,
     category: CATEGORY_LABELS[categoryId] || product.category || 'Lanche',
     categoryId,
-    image: productImage(product),
+    image: product.has_photo === true ? productPhotoPath(product.id) : productImage(product),
     tone: product.tone || productTone(product, categoryId),
   };
 }
@@ -208,5 +209,16 @@ export async function createCatalogProduct(product) {
     }),
   });
   if (!response.ok) throw new Error(await apiErrorMessage(response, 'Não foi possível adicionar o item.'));
+  return normalizeProduct(await response.json());
+}
+
+/** Troca somente a foto do produto no cardápio compartilhado. */
+export async function updateCatalogPhoto(id, image) {
+  const response = await apiRequest(productPhotoPath(id), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'image/jpeg' },
+    body: image,
+  });
+  if (!response.ok) throw new Error(await apiErrorMessage(response, 'Não foi possível salvar a foto.'));
   return normalizeProduct(await response.json());
 }
