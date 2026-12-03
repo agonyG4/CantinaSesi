@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use tokio::sync::Mutex;
 
@@ -106,6 +106,7 @@ pub struct OrderService {
     pickup_codes: Arc<dyn PickupCodeGenerator>,
     clock: Arc<dyn Clock>,
     status_changes: Mutex<()>,
+    pickup_attempts: Mutex<HashMap<UserId, (Instant, u8)>>,
     family_accounts: Option<Arc<dyn StudentRegistrationRepository>>,
 }
 
@@ -127,6 +128,7 @@ impl OrderService {
             pickup_codes,
             clock,
             status_changes: Mutex::new(()),
+            pickup_attempts: Mutex::default(),
             family_accounts: None,
         }
     }
@@ -283,8 +285,8 @@ impl OrderService {
                 .order_student(principal)
                 .await
                 .is_ok_and(|id| &id == order.student_id());
-        let is_staff = principal.has_any_role(&[UserRole::Canteen, UserRole::Admin]);
-        if !is_owner && !is_staff && !is_guardian {
+        let is_admin = principal.role() == UserRole::Admin;
+        if !is_owner && !is_admin && !is_guardian {
             return Err(ApplicationError::NotFound {
                 resource: "order",
                 id: id.to_string(),
@@ -315,6 +317,85 @@ impl OrderService {
                 .then_with(|| left.id().as_str().cmp(right.id().as_str()))
         });
         Ok(orders.into_iter().map(Into::into).collect())
+    }
+
+    async fn authorize_pickup(&self, principal: &Principal) -> Result<(), ApplicationError> {
+        AuthorizationService::require_any_role(principal, &[UserRole::Canteen, UserRole::Admin])?;
+        let now = Instant::now();
+        let mut attempts = self.pickup_attempts.lock().await;
+        attempts.retain(|_, (start, _)| now.duration_since(*start) < Duration::from_secs(60));
+        let (_, used) = attempts
+            .entry(principal.user_id().clone())
+            .or_insert((now, 0));
+        if *used >= 48 {
+            return Err(ApplicationError::PickupRateLimited);
+        }
+        *used += 1;
+        Ok(())
+    }
+
+    async fn ready_order_for_code(&self, code: &str) -> Result<Order, ApplicationError> {
+        if code.len() > 32 {
+            return Err(ApplicationError::PickupNotFound);
+        }
+        let code: String = code
+            .chars()
+            .filter(|ch| !ch.is_ascii_whitespace())
+            .collect();
+        if !matches!(code.len(), 4 | 6) || !code.bytes().all(|ch| ch.is_ascii_alphanumeric()) {
+            return Err(ApplicationError::PickupNotFound);
+        }
+        let mut matches = self
+            .orders
+            .list_active_canteen_orders()
+            .await?
+            .into_iter()
+            .filter(|order| {
+                order.status() == OrderStatus::Ready
+                    && order.pickup_code().as_str().eq_ignore_ascii_case(&code)
+            });
+        let order = matches.next().ok_or(ApplicationError::PickupNotFound)?;
+        if matches.next().is_some() {
+            // Never return arbitrary private details when two codes collide.
+            return Err(ApplicationError::PickupNotFound);
+        }
+        Ok(order)
+    }
+
+    pub async fn lookup_pickup(
+        &self,
+        principal: &Principal,
+        code: &str,
+    ) -> Result<OrderDto, ApplicationError> {
+        self.authorize_pickup(principal).await?;
+        let order = self.ready_order_for_code(code).await?;
+        Ok(self.with_student_name(order.into()).await)
+    }
+
+    pub async fn deliver_pickup(
+        &self,
+        principal: &Principal,
+        code: &str,
+        payment_verified: bool,
+    ) -> Result<OrderDto, ApplicationError> {
+        self.authorize_pickup(principal).await?;
+        let guard = self.status_changes.lock().await;
+        let mut order = self.ready_order_for_code(code).await?;
+        if matches!(
+            order.payment_method(),
+            PaymentMethod::Pix | PaymentMethod::PixQr
+        ) && !order.payment_verified()
+            && !payment_verified
+        {
+            return Err(ApplicationError::PickupPaymentRequired);
+        }
+        order.change_status_at(OrderStatus::Delivered, self.clock.now())?;
+        if payment_verified {
+            order.verify_payment();
+        }
+        self.orders.save_order(&order).await?;
+        drop(guard);
+        Ok(self.with_student_name(order.into()).await)
     }
 
     /// `ListCanteenOrders` use case.

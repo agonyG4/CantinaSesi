@@ -7,9 +7,9 @@ import { escapeHtml } from '../lib/dom.js';
 import { generateGuardianInvite, loadGuardianChild } from '../lib/family-account.js';
 import { itemCountLabel, money } from '../lib/format.js';
 import {
-  orderIdLabel,
+  normalizeOrderStatus,
+  orderStatusLabels,
   orderItemsLabel,
-  orderStatusLabel,
   readLocalOrders,
 } from '../lib/orders.js';
 import { readJson, PROFILE_KEY } from '../lib/storage.js';
@@ -25,24 +25,53 @@ function loadProfile() {
   const user = getSessionUser();
   const profileKey = `${PROFILE_KEY}:${user?.id || user?.email || 'default'}`;
   const savedName = readJson(profileKey, {})?.name;
-  return { name: typeof savedName === 'string' && savedName.trim() ? savedName.trim() : user?.name || 'Estudante', profileKey };
+  return {
+    name: typeof savedName === 'string' && savedName.trim() ? savedName.trim() : user?.name || 'Estudante',
+    email: user?.email || '',
+    profileKey,
+  };
 }
 
 function isFinishedOrder(status) {
   return status === 'delivered' || status === 'cancelled';
 }
 
+const orderDate = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
+});
+
+function statusLabel(order) {
+  return orderStatusLabels[normalizeOrderStatus(order.status)] || 'Status indisponível';
+}
+
+function orderDateLabel(order) {
+  const date = new Date(order.created_at_ms || order.savedAt || NaN);
+  return Number.isFinite(date.getTime()) ? orderDate.format(date) : '';
+}
+
 function emptyOrderMarkup() {
-  return '<article class="current-order-card"><h3>Nenhum pedido em andamento</h3><p>Escolha algo no cardápio e retire na cantina com o código de retirada.</p></article>';
+  return `<article class="current-order-card orders-empty">
+    <h3>Nenhum pedido para retirar</h3>
+    <p>Quando fizer um pedido, o código de retirada vai aparecer aqui.</p>
+    <a class="small-red-button" href="/cardapio">Ver cardápio</a>
+  </article>`;
 }
 
 function trackingMarkup(order) {
-  const ready = !isFinishedOrder(order.status);
-  const guidance = ready
-    ? '<p>Mostre este código no balcão para retirar seu pedido.</p>'
-    : order.status === 'cancelled' ? '<p class="order-cancelled-note">Este pedido foi cancelado.</p>' : '';
-  const statusClass = order.status === 'cancelled' ? ' is-cancelled' : '';
-  return `<article class="current-order-card${statusClass}"><span class="order-status-pill">${orderStatusLabel(order.status)}</span><h3>${escapeHtml(orderIdLabel(order))}</h3><p>${itemCountLabel(order.items?.reduce((total, item) => total + (item.quantity || 0), 0))} • ${money(order.total || 0)}</p>${guidance}${ready && order.pickup_code ? `<div class="pickup-code"><span>Código de retirada</span><strong>${escapeHtml(order.pickup_code)}</strong></div>` : ''}</article>`;
+  const ready = normalizeOrderStatus(order.status) === 'ready';
+  const quantity = (order.items || []).reduce((total, item) => total + (Number(item.quantity) || 0), 0);
+  return `<article class="current-order-card order-ticket${ready ? ' is-ready' : ''}">
+    <div class="order-ticket-head">
+      <div><span class="order-ticket-kicker">BALCÃO DA CANTINA</span><h3>${escapeHtml(statusLabel(order))}</h3></div>
+      <strong>${money(order.total || 0)}</strong>
+    </div>
+    ${order.pickup_code ? `<div class="pickup-code">
+      <span>Código de retirada</span>
+      <strong>${escapeHtml(order.pickup_code)}</strong>
+    </div>
+    <p class="order-ticket-hint">Mostre este código no balcão.</p>` : ''}
+    <div class="order-ticket-details"><span>${escapeHtml(itemCountLabel(quantity))}</span><p>${escapeHtml(orderItemsLabel(order))}</p></div>
+  </article>`;
 }
 
 async function loadOrderHistory() {
@@ -57,10 +86,20 @@ async function loadOrderHistory() {
 }
 
 function orderHistoryMarkup(orders) {
-  if (!orders.length) return '<p class="history-empty">Você ainda não fez pedidos.</p>';
-  return orders
-    .map((entry) => `<div><strong>${escapeHtml(orderIdLabel(entry))}</strong><small>${escapeHtml(orderStatusLabel(entry.status))}</small><span>${escapeHtml(orderItemsLabel(entry))} • ${money(entry.total || 0)}</span></div>`)
-    .join('');
+  if (!orders.length) return '<p class="history-empty">Ainda não há outros pedidos.</p>';
+  return `<ul class="order-history-rows">${orders.map((entry) => {
+    const date = orderDateLabel(entry);
+    const status = normalizeOrderStatus(entry.status);
+    return `<li class="order-history-row">
+      <div class="order-history-product"><strong>${escapeHtml(orderItemsLabel(entry))}</strong>
+        ${date ? `<span>${escapeHtml(date)}</span>` : ''}
+        ${!isFinishedOrder(entry.status) && entry.pickup_code ? `<span class="history-pickup-code">Código de retirada: <b>${escapeHtml(entry.pickup_code)}</b></span>` : ''}
+      </div>
+      <div class="order-history-meta"><strong>${money(entry.total || 0)}</strong>
+        <span class="order-history-status${status === 'ready' ? ' is-ready' : status === 'cancelled' ? ' is-cancelled' : ''}">${escapeHtml(statusLabel(entry))}</span>
+      </div>
+    </li>`;
+  }).join('')}</ul>`;
 }
 
 function bindGuardianInvite(sessionToken) {
@@ -144,19 +183,29 @@ export function renderOrders() {
   const firstName = escapeHtml(profile.name.split(' ')[0] || 'estudante');
   const initial = escapeHtml(profile.name.trim().charAt(0).toUpperCase() || 'E');
   pageShell('orders', `
-    <section class="page-heading"><h1>Olá, ${firstName}</h1><p>${guardian ? 'Acompanhe os pedidos que você fez para o aluno vinculado.' : 'Acompanhe seus pedidos da cantina.'}</p></section>
-    ${highlights}
-    <section class="orders-layout">
-      <section class="current-order">
-        <h2>Pedido atual</h2>
+    <section class="page-heading orders-heading">
+      <span class="section-kicker">CANTINA SESI</span>
+      <h1>Meus pedidos</h1>
+      <p>Olá, ${firstName}. ${guardian ? 'Acompanhe os pedidos que você fez para o aluno vinculado.' : 'Acompanhe a retirada dos seus pedidos.'}</p>
+    </section>
+    <section class="orders-layout orders-redesign">
+      <section class="current-order" aria-labelledby="order-current-title">
+        <div class="orders-section-head"><h2 id="order-current-title">Pedido atual</h2>
+          <button class="refresh-order" type="button" data-refresh-order>Atualizar</button>
+        </div>
         <div id="current-order-content"><p class="loading-note">Consultando pedidos…</p></div>
         <div id="current-order-payment"></div>
         <p class="order-last-updated" id="order-last-updated" role="status"></p>
-        <button class="refresh-order" type="button" data-refresh-order>Atualizar status</button>
+      </section>
+      <section class="order-history" aria-labelledby="order-history-title">
+        <div class="orders-section-head"><h2 id="order-history-title">Histórico de pedidos</h2></div>
+        <div id="order-history-content" class="history-list"></div>
       </section>
       <article class="profile-card">
-        <div class="avatar">${initial}</div>
-        <div class="profile-name"><h2>${escapeHtml(profile.name)}</h2><span>${escapeHtml(profile.email || '')}</span></div>
+        <div class="orders-profile-header">
+          <div class="avatar" aria-hidden="true">${initial}</div>
+          <div class="profile-name"><span>Minha conta</span><h2>${escapeHtml(profile.name)}</h2></div>
+        </div>
         ${guardian ? `<section class="family-panel family-profile" aria-label="Vínculo do responsável">
           <span class="family-eyebrow">Conta de responsável</span>
           <p id="family-linked-child" role="status">Consultando o vínculo…</p>
@@ -173,14 +222,12 @@ export function renderOrders() {
           <p class="family-invite-status" role="status" data-family-invite-status></p>
         </section>` : ''}
       </article>
-      <section class="order-history"><h2>Histórico de pedidos</h2><div id="order-history-content" class="history-list"></div></section>
     </section>
-    <section class="help-banner"><div><h2>Precisa de ajuda?</h2><p>Procure a equipe da cantina ou fale com a coordenação da escola.</p></div><button class="yellow-action" type="button" data-open-faq>Ver dúvidas frequentes</button></section>
+    <section class="orders-help"><p>Precisa de ajuda? Procure a equipe da cantina.</p><button class="refresh-order" type="button" data-open-faq>Ver dúvidas frequentes</button></section>
   `);
 
   const current = document.querySelector('#current-order-content');
   const payment = document.querySelector('#current-order-payment');
-  renderOrderHighlights(document.querySelector('#order-highlights'), loadProducts());
   const storefront = loadStorefront();
   const history = document.querySelector('#order-history-content');
   const updated = document.querySelector('#order-last-updated');
@@ -205,13 +252,12 @@ export function renderOrders() {
       const orders = await loadOrderHistory();
       const snapshot = JSON.stringify(orders);
       if (snapshot !== previous) {
-        const active = orders.find((order) => !isFinishedOrder(order.status));
-        const order = active ?? orders[0];
+        const order = orders.find((entry) => !isFinishedOrder(entry.status));
         current.innerHTML = order ? trackingMarkup(order) : emptyOrderMarkup();
-        history.innerHTML = orderHistoryMarkup(orders);
+        history.innerHTML = orderHistoryMarkup(orders.filter((entry) => entry !== order));
         payment.replaceChildren();
         if (order && order.payment_method && order.payment_method !== 'canteen') {
-          if (!isFinishedOrder(order.status) && !order.payment_verified) {
+          if (!order.payment_verified) {
             payment.innerHTML = paymentInstructions(order, (await storefront).pix);
             bindPixCopy(payment);
           } else {

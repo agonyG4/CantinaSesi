@@ -25,6 +25,18 @@ pub enum ApplicationError {
     #[error("item quantity must be greater than zero")]
     InvalidQuantity,
 
+    /// No single ready order matches the provided code.
+    #[error("pickup not found")]
+    PickupNotFound,
+
+    /// A temporary limit prevents repeated code lookup attempts.
+    #[error("pickup lookup limit exceeded")]
+    PickupRateLimited,
+
+    /// Staff must confirm receipt to close a real Pix order.
+    #[error("payment receipt must be confirmed")]
+    PickupPaymentRequired,
+
     /// The requested order status change is not allowed.
     #[error("cannot transition order from '{from}' to '{to}'")]
     InvalidStatusTransition { from: String, to: String },

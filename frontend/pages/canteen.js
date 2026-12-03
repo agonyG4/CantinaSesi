@@ -24,7 +24,7 @@ export function renderCanteen() {
   if (!getAccessToken() || !allowed) {
     pageShell('canteen', `<section class="access-denied">
       <h1>${admin ? 'Acesso administrativo' : 'Acesso da cantina'}</h1>
-      <p>${view === 'students' ? 'Entre como administrador para consultar e atualizar a matrícula e a turma dos alunos.' : 'Entre para gerenciar o cardápio e acompanhar a fila de pedidos.'}</p>
+      <p>${view === 'students' ? 'Entre como administrador para consultar e atualizar a matrícula e a turma dos alunos.' : 'Entre para gerenciar o cardápio e registrar a retirada dos pedidos.'}</p>
       <button class="primary-action" type="button" ${admin ? 'data-open-admin-login' : 'data-open-login'}>
         ${admin ? 'Entrar como administrador' : 'Entrar como equipe da cantina'}
       </button>
@@ -35,8 +35,5 @@ export function renderCanteen() {
 
   if (view === 'menu') { renderCanteenMenu(); return; }
   if (view === 'students') { renderAdminStudents(); return; }
-  renderCanteenOrders({
-    initialStage: view === 'history' ? 'closed' : 'ready',
-    onSessionExpired: renderCanteen,
-  });
+  renderCanteenOrders({ onSessionExpired: renderCanteen });
 }

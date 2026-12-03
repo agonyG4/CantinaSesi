@@ -78,7 +78,7 @@ available products ordered by units sold in delivered orders.
 ## `GET /api/v1/orders/{id}`
 
 Returns one order. Students may read orders for them; guardians may read orders they submitted.
-Canteen staff and admins may read any order.
+Administrators may read any order. Counter staff use the pickup lookup instead.
 
 ## `GET /api/v1/orders`
 
@@ -112,7 +112,7 @@ taken from the bearer token, not from a query parameter.
 
 ## `GET /api/v1/canteen/orders`
 
-Canteen staff and admins only. Lists orders awaiting pickup,
+Administrators only. Lists orders awaiting pickup,
 oldest first. Pass `closed_since_ms` (Unix timestamp in milliseconds) to also
 include delivered and cancelled orders closed since that instant. Each order
 includes `created_at_ms`, `payment_verified`, and `closed_at_ms` when available.
@@ -145,7 +145,7 @@ never hides the order from the staff.
 
 ## `PATCH /api/v1/canteen/orders/{id}/status`
 
-Canteen staff and admins only. Records pickup or cancels an open order:
+Administrators only. Records pickup or cancels an open order by internal ID:
 
 ```json
 { "status": "delivered", "payment_verified": true }
@@ -184,10 +184,15 @@ Canteen staff use the same login with the `cantina@example.com` demo account
 * Demo accounts (token prefixed with `local:`) still keep orders in
   `localStorage`; real sessions always use the API.
 
-### Retirada no balcão
+## Retirada no balcão
 
-A equipe autenticada pode buscar pedidos prontos pelo código ou pelo nome do
-aluno no painel da cantina. A busca por nome não é pública. Confirme a
-identidade e confira os itens antes de registrar a entrega, especialmente
-quando houver nomes parecidos. Pedidos feitos pelo responsável aparecem
-no nome do aluno vinculado.
+O painel recebe um código exato e não carrega listas, nomes ou outros códigos.
+
+- `POST /api/v1/canteen/pickup/lookup`: recebe `{"code":"WQ86"}` e retorna
+  somente o pedido pronto correspondente. Não pesquisa nomes nem devolve resultados parciais.
+- `POST /api/v1/canteen/pickup/deliver`: recebe o mesmo código e registra a
+  entrega. Envie `payment_verified: true` somente após conferir um recebimento real.
+  Pix de apresentação não registra recebimento.
+- Ambos exigem sessão de cantina ou administrador. Código inexistente, duplicado
+  ou de pedido encerrado retorna `404`; tentativas têm limite por conta.
+- A listagem e as operações por ID da CLI ficam restritas à administração.

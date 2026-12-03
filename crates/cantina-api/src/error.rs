@@ -134,6 +134,24 @@ impl From<ApplicationError> for ApiError {
                 "item quantity must be greater than zero".to_string(),
                 false,
             ),
+            ApplicationError::PickupNotFound => (
+                StatusCode::NOT_FOUND,
+                "PICKUP_NOT_FOUND",
+                "Nenhum pedido disponível com esse código.".to_string(),
+                false,
+            ),
+            ApplicationError::PickupRateLimited => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "PICKUP_RATE_LIMITED",
+                "Muitas consultas. Aguarde um minuto e tente novamente.".to_string(),
+                false,
+            ),
+            ApplicationError::PickupPaymentRequired => (
+                StatusCode::CONFLICT,
+                "PICKUP_PAYMENT_REQUIRED",
+                "Confira o recebimento do Pix antes de entregar.".to_string(),
+                false,
+            ),
             ApplicationError::InvalidStatusTransition { from, to } => (
                 StatusCode::CONFLICT,
                 "INVALID_STATUS_TRANSITION",

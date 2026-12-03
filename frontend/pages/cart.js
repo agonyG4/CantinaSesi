@@ -10,7 +10,7 @@ import { money } from '../lib/format.js';
 import { escapeHtml } from '../lib/dom.js';
 import { loadGuardianChild } from '../lib/family-account.js';
 import { createLocalOrder, saveCurrentOrder } from '../lib/orders.js';
-import { bindPixCopy, checkoutPaymentOptions, isSimulatedPayment, paymentInstructions, paymentOptions } from '../lib/payment.js';
+import { bindPixCopy, checkoutPaymentOptions, isSimulatedPayment, paymentInstructions, paymentOptions, presentationDisclosure } from '../lib/payment.js';
 import { loadStorefront } from '../lib/storefront.js';
 import { openLoginModal } from '../login-modal.js';
 
@@ -28,11 +28,11 @@ export async function renderCart() {
             <p id="checkout-receipt-status"></p>
           </header>
           <div class="checkout-receipt-details">
+            <div id="checkout-payment-result" hidden></div>
             <div class="checkout-receipt-pickup">
               <div id="checkout-pickup-result"></div>
               <a class="refresh-order" href="/meus-pedidos">Acompanhar pedido</a>
             </div>
-            <div id="checkout-payment-result" hidden></div>
           </div>
         </section>
       </div>
@@ -94,15 +94,15 @@ export async function renderCart() {
     const isDemoOrder = isLocalSession();
     const ready = order.status === 'ready';
     receiptTitle.textContent = isDemoOrder
-      ? 'Pedido de demonstração salvo'
+      ? 'Pedido registrado'
       : ready ? 'Pedido pronto para retirada' : 'Pedido enviado';
     const studentName = order.student_name || linkedChild?.name;
     const student = guardian && studentName ? `Pedido para ${studentName}. ` : '';
-    receiptStatus.textContent = isDemoOrder ? 'O pedido de teste fica salvo neste navegador.'
+    receiptStatus.textContent = isDemoOrder ? 'Este pedido fica salvo neste navegador.'
       : student + (ready ? 'Mostre o código no balcão da cantina.' : 'Use o acompanhamento para ver o status da retirada.');
     if (requestedPayment !== 'canteen' && order.payment_method !== requestedPayment) {
       receiptStatus.textContent += isSimulatedPayment(requestedPayment)
-        ? ' A simulação Pix não foi registrada.'
+        ? ' A referência Pix não foi registrada.'
         : ' O Pix não foi registrado neste pedido. Pague na cantina.';
     }
     pickupResult.innerHTML = order.pickup_code
@@ -128,7 +128,7 @@ export async function renderCart() {
       paymentFields.querySelector('[value="canteen"]').checked = true;
     }
     pixStatus.textContent = pix?.simulated
-      ? 'As opções de Pix são só para teste. Nenhum pagamento será feito.'
+      ? presentationDisclosure
       : !enabled.has('pix') ? 'Pix indisponível nesta sessão.'
         : enabled.has('pix_qr') ? '' : 'QR Code indisponível. Use Pix Copia e Cola ou pague na cantina.';
   }

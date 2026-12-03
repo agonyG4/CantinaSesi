@@ -1730,7 +1730,7 @@ async fn create_student_order(router: &axum::Router<()>, token: &str) -> Value {
 async fn student_order_appears_on_the_canteen_board() {
     let router = router().await;
     let student = student_token(&router).await;
-    let canteen = canteen_token(&router).await;
+    let canteen = admin_token(&router).await;
 
     let created = create_student_order(&router, &student).await;
     assert_eq!(created["status"], "ready");
@@ -1756,7 +1756,7 @@ async fn student_order_appears_on_the_canteen_board() {
 async fn canteen_delivers_immediately_and_student_sees_the_update() {
     let router = router().await;
     let student = student_token(&router).await;
-    let canteen = canteen_token(&router).await;
+    let canteen = admin_token(&router).await;
     let created = create_student_order(&router, &student).await;
     let uri = format!(
         "/api/v1/canteen/orders/{}/status",
@@ -1794,7 +1794,7 @@ async fn canteen_delivers_immediately_and_student_sees_the_update() {
 async fn delivered_order_leaves_the_canteen_board() {
     let router = router().await;
     let student = student_token(&router).await;
-    let canteen = canteen_token(&router).await;
+    let canteen = admin_token(&router).await;
     let (status, _, created) = authed_request(
         &router,
         "POST",
@@ -1867,7 +1867,7 @@ async fn delivered_order_leaves_the_canteen_board() {
 async fn canteen_rejects_an_invalid_status_transition() {
     let router = router().await;
     let student = student_token(&router).await;
-    let canteen = canteen_token(&router).await;
+    let canteen = admin_token(&router).await;
     let created = create_student_order(&router, &student).await;
     let uri = format!(
         "/api/v1/canteen/orders/{}/status",
@@ -1890,7 +1890,7 @@ async fn canteen_rejects_an_invalid_status_transition() {
 async fn canteen_rejects_an_unknown_status_value() {
     let router = router().await;
     let student = student_token(&router).await;
-    let canteen = canteen_token(&router).await;
+    let canteen = admin_token(&router).await;
     let created = create_student_order(&router, &student).await;
     let uri = format!(
         "/api/v1/canteen/orders/{}/status",
@@ -2113,7 +2113,7 @@ async fn guardian_invite_is_private_bound_to_enrollment_and_single_use() {
     let child_id = register_child.2["id"].as_str().unwrap();
     let child = token_for(&app, "family-child@example.test", "FamilyTest!2026").await;
     let other_child = student_token(&app).await;
-    let cantina = canteen_token(&app).await;
+    let cantina = admin_token(&app).await;
     let path = "/api/v1/auth/guardian-invite";
     assert_eq!(
         authed_request(&app, "POST", path, "", None).await.0,
@@ -2282,4 +2282,148 @@ async fn only_admin_lists_and_edits_student_enrollment_and_class() {
     .await;
     assert_eq!(cleared.0, StatusCode::OK);
     assert!(cleared.2["class_name"].is_null());
+}
+
+#[tokio::test]
+async fn counter_can_only_look_up_and_deliver_an_order_by_exact_code() {
+    let app = router().await;
+    let student = student_token(&app).await;
+    let counter = canteen_token(&app).await;
+    let (_, _, order) = authed_request(
+        &app,
+        "POST",
+        "/api/v1/orders",
+        &student,
+        Some(serde_json::json!({
+            "items": [{"product_id":"product_brigadeiro", "quantity":1}],
+            "payment_method": "pix_qr",
+        })),
+    )
+    .await;
+    let code = order["pickup_code"].as_str().unwrap();
+    let id = order["id"].as_str().unwrap();
+    let lookup = "/api/v1/canteen/pickup/lookup";
+    let deliver = "/api/v1/canteen/pickup/deliver";
+    assert_eq!(
+        authenticated_get(&app, "/api/v1/canteen/orders", &counter)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        authenticated_get(&app, &format!("/api/v1/orders/{id}"), &counter)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        authed_request(
+            &app,
+            "PATCH",
+            &format!("/api/v1/canteen/orders/{id}/status"),
+            &counter,
+            Some(serde_json::json!({"status":"delivered"}))
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        authed_request(
+            &app,
+            "POST",
+            lookup,
+            &student,
+            Some(serde_json::json!({"code":code}))
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        authed_request(
+            &app,
+            "POST",
+            lookup,
+            &counter,
+            Some(serde_json::json!({"code":&code[..3]}))
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    let (status, headers, result) = authed_request(
+        &app,
+        "POST",
+        lookup,
+        &counter,
+        Some(serde_json::json!({"code":format!(" {} ", code.to_ascii_lowercase())})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["cache-control"], "no-store");
+    assert_eq!(result["id"], id);
+    assert!(result.get("items").is_some() && result.get("orders").is_none());
+    assert_eq!(
+        authed_request(
+            &app,
+            "POST",
+            deliver,
+            &counter,
+            Some(serde_json::json!({"code":code}))
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    let (status, _, delivered) = authed_request(
+        &app,
+        "POST",
+        deliver,
+        &counter,
+        Some(serde_json::json!({"code":code, "payment_verified":true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(delivered["status"], "delivered");
+    assert_eq!(delivered["payment_verified"], true);
+    assert_eq!(
+        authed_request(
+            &app,
+            "POST",
+            lookup,
+            &counter,
+            Some(serde_json::json!({"code":code}))
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+
+    for _ in 0..43 {
+        assert_eq!(
+            authed_request(
+                &app,
+                "POST",
+                lookup,
+                &counter,
+                Some(serde_json::json!({"code":code}))
+            )
+            .await
+            .0,
+            StatusCode::NOT_FOUND
+        );
+    }
+    assert_eq!(
+        authed_request(
+            &app,
+            "POST",
+            lookup,
+            &counter,
+            Some(serde_json::json!({"code":code}))
+        )
+        .await
+        .0,
+        StatusCode::TOO_MANY_REQUESTS
+    );
 }
