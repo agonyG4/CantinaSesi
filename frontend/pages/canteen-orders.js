@@ -1,4 +1,4 @@
-import { apiErrorMessage, apiRequest, isLocalSession } from '../api.js';
+import { apiErrorMessage, apiRequest, getSessionUser, isLocalSession } from '../api.js';
 import { pageShell } from '../lib/app-shell.js';
 import { escapeHtml } from '../lib/dom.js';
 import { money } from '../lib/format.js';
@@ -32,9 +32,45 @@ function matchMarkup(order) {
   </button>`;
 }
 
+const timeFormat = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+function orderAge(order) {
+  const created = Number(order.created_at_ms) || 0;
+  if (!created) return '';
+  const minutes = Math.max(0, Math.floor((Date.now() - created) / 60000));
+  if (minutes < 1) return 'Agora';
+  if (minutes < 60) return `Há ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `Há ${hours} h`;
+  return timeFormat.format(created);
+}
+
+function itemsSummary(order) {
+  return (order.items ?? [])
+    .map((item) => `${item.quantity}× ${item.product_name || item.name || 'Item'}`)
+    .join(' · ');
+}
+
+function pendingCardMarkup(order) {
+  const simulated = isSimulatedPayment(order.payment_method);
+  const needsPayment = !simulated && !order.payment_verified;
+  return `<button class="pending-order" type="button" data-pending-order="${escapeHtml(order.id)}">
+    <span class="pending-order-top">
+      <span class="pending-order-name">${escapeHtml(order.student_name || 'Aluno')}</span>
+      <strong class="pending-order-code">${escapeHtml(order.pickup_code)}</strong>
+    </span>
+    <span class="pending-order-items">${escapeHtml(itemsSummary(order) || 'Sem itens')}</span>
+    <span class="pending-order-foot">
+      <span>${escapeHtml(paymentLabel(order.payment_method))} · ${money(order.total || 0)}${needsPayment ? ' · pagamento a conferir' : ''}</span>
+      <span>${escapeHtml(orderAge(order))}</span>
+    </span>
+  </button>`;
+}
+
 export function renderCanteenOrders({ onSessionExpired } = {}) {
   const local = isLocalSession();
   const expected = local ? 6 : 4;
+  const canSeePending = getSessionUser()?.role === 'admin';
   pageShell('canteen-pickup', `
     <div class="pickup-desk">
       <header class="page-heading pickup-desk-heading">
@@ -65,6 +101,17 @@ export function renderCanteenOrders({ onSessionExpired } = {}) {
       <p class="pickup-desk-feedback" role="status" aria-live="polite"></p>
       <section class="pickup-desk-matches" aria-label="Pedidos encontrados" hidden></section>
       <section class="pickup-desk-result" aria-label="Pedido localizado" hidden></section>
+      ${canSeePending ? `<section class="pickup-pending" data-pickup-pending aria-labelledby="pickup-pending-title">
+        <header class="pickup-pending-head">
+          <div>
+            <h2 id="pickup-pending-title">Pedidos pendentes</h2>
+            <p data-pickup-pending-count role="status">Carregando pedidos…</p>
+          </div>
+          <button class="refresh-order" type="button" data-refresh-pending>Atualizar</button>
+        </header>
+        <div class="pickup-pending-list" data-pickup-pending-list></div>
+        <p class="pickup-pending-empty" data-pickup-pending-empty hidden>Nenhum pedido pendente agora.</p>
+      </section>` : ''}
     </div>`, { role: 'canteen' });
 
   const codeForm = document.querySelector('[data-pickup-code-form]');
@@ -81,6 +128,12 @@ export function renderCanteenOrders({ onSessionExpired } = {}) {
   let delivering = false;
   let nameTimer = 0;
   let matchOrders = new Map();
+  let pendingOrders = new Map();
+  const pendingSection = document.querySelector('[data-pickup-pending]');
+  const pendingList = document.querySelector('[data-pickup-pending-list]');
+  const pendingCount = document.querySelector('[data-pickup-pending-count]');
+  const pendingEmpty = document.querySelector('[data-pickup-pending-empty]');
+  const pendingRefresh = document.querySelector('[data-refresh-pending]');
 
   function message(value, state = '') {
     status.textContent = value;
@@ -219,12 +272,71 @@ export function renderCanteenOrders({ onSessionExpired } = {}) {
     message('Pedido selecionado. Confira os itens antes de entregar.', 'success');
   }
 
+  async function loadPending() {
+    if (!pendingSection) return;
+    pendingRefresh.disabled = true;
+    pendingCount.textContent = 'Carregando pedidos…';
+    try {
+      let orders;
+      if (local) {
+        orders = readLocalOrders().filter((order) => order.status === 'ready');
+      } else {
+        const response = await apiRequest('/api/v1/canteen/orders', {
+          signal: AbortSignal.timeout(8000),
+        });
+        if (response.status === 401) {
+          onSessionExpired?.();
+          return;
+        }
+        if (!response.ok) throw new Error(await apiErrorMessage(response, 'Não foi possível carregar os pedidos pendentes.'));
+        const { items } = await response.json();
+        if (!Array.isArray(items)) throw new Error('A lista de pedidos retornou um formato inválido.');
+        orders = items;
+      }
+      if (!pendingSection.isConnected) return;
+      orders.sort((left, right) => (Number(left.created_at_ms) || 0) - (Number(right.created_at_ms) || 0));
+      pendingOrders = new Map(orders.map((order) => [order.id, order]));
+      pendingList.innerHTML = orders.map(pendingCardMarkup).join('');
+      pendingEmpty.hidden = orders.length > 0;
+      pendingCount.textContent = orders.length
+        ? `${orders.length} ${orders.length === 1 ? 'pedido aguardando retirada' : 'pedidos aguardando retirada'}`
+        : 'Nenhum pedido aguardando retirada.';
+    } catch (error) {
+      if (!pendingSection.isConnected) return;
+      pendingOrders = new Map();
+      pendingList.replaceChildren();
+      pendingEmpty.hidden = true;
+      pendingCount.textContent = error.message || 'Não foi possível carregar os pedidos pendentes.';
+    } finally {
+      if (pendingSection.isConnected) pendingRefresh.disabled = false;
+    }
+  }
+
+  function selectPending(id) {
+    const order = pendingOrders.get(id);
+    if (!order || order.status !== 'ready') return;
+    selected = { code: pickupCode(order.pickup_code), order };
+    result.innerHTML = cardMarkup(order);
+    result.hidden = false;
+    message('Pedido selecionado. Confira os itens antes de entregar.', 'success');
+    result.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
   function resetAfterDelivery() {
     codeInput.value = '';
     nameInput.value = '';
     clearResult();
     clearMatches();
     window.clearTimeout(nameTimer);
+  }
+
+  if (canSeePending) {
+    pendingRefresh?.addEventListener('click', () => { void loadPending(); });
+    pendingList?.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-pending-order]');
+      if (button) selectPending(button.dataset.pendingOrder);
+    });
+    void loadPending();
   }
 
   for (const button of modeButtons) {
@@ -280,6 +392,7 @@ export function renderCanteenOrders({ onSessionExpired } = {}) {
       }
       resetAfterDelivery();
       message('Entrega registrada. Pode buscar o próximo pedido.', 'success');
+      if (canSeePending) void loadPending();
     } catch (error) {
       if (!codeForm.isConnected) return;
       clearResult();
