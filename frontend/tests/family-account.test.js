@@ -13,9 +13,9 @@ function mockSessionStorage(t, token) {
   });
 }
 
-test('checkout allows only students and guardians, not staff', () => {
-  for (const role of ['student', 'guardian']) assert.equal(isOrderingAccount(role), true);
-  for (const role of ['admin', 'canteen', undefined]) assert.equal(isOrderingAccount(role), false);
+test('checkout allows students, guardians and admins, but not canteen staff', () => {
+  for (const role of ['student', 'guardian', 'admin']) assert.equal(isOrderingAccount(role), true);
+  for (const role of ['canteen', undefined]) assert.equal(isOrderingAccount(role), false);
 });
 
 test('guardian signup sends the enrollment and invitation without reusing a session', async (t) => {

@@ -75,6 +75,8 @@ pub trait StudentRegistrationRepository: Send + Sync {
         guardian: &UserId,
     ) -> Result<Option<LinkedStudent>, RepositoryError>;
 
+    async fn linked_guardian(&self, student: &UserId) -> Result<Option<User>, RepositoryError>;
+
     async fn list_enrollments(&self) -> Result<Vec<StudentEnrollment>, RepositoryError>;
 
     async fn update_enrollment(
@@ -93,6 +95,8 @@ pub enum RegistrationError {
     Duplicate,
     #[error("guardian link or invite is invalid")]
     InvalidLink,
+    #[error("student already has a linked guardian")]
+    AlreadyLinked,
     #[error("guardian invitation could not be issued")]
     InvitationProcessing,
     #[error("password processing failed")]
@@ -239,6 +243,20 @@ impl RegistrationService {
             })
             .ok_or(RegistrationError::InvalidLink)?;
         Ok((user.into(), linked.student_id))
+    }
+
+    pub async fn linked_guardian(
+        &self,
+        principal: &Principal,
+    ) -> Result<Option<UserDto>, RegistrationError> {
+        if principal.role() != UserRole::Student {
+            return Err(RegistrationError::InvalidLink);
+        }
+        Ok(self
+            .accounts
+            .linked_guardian(principal.user_id())
+            .await?
+            .map(Into::into))
     }
 
     pub async fn register(&self, command: RegisterStudent) -> Result<UserDto, RegistrationError> {

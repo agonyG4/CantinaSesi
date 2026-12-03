@@ -4,7 +4,7 @@ import { apiErrorMessage, apiRequest, getAccessToken, getSessionUser, isLocalSes
 import { pageShell } from '../lib/app-shell.js';
 import { loadProducts } from '../lib/catalog.js';
 import { escapeHtml } from '../lib/dom.js';
-import { generateGuardianInvite, loadGuardianChild } from '../lib/family-account.js';
+import { generateGuardianInvite, loadGuardianChild, loadLinkedGuardian } from '../lib/family-account.js';
 import { itemCountLabel, money } from '../lib/format.js';
 import {
   normalizeOrderStatus,
@@ -100,6 +100,18 @@ function orderHistoryMarkup(orders) {
       </div>
     </li>`;
   }).join('')}</ul>`;
+}
+
+function guardianInviteMarkup() {
+  return `<h3 id="family-invite-title">Vincular responsável</h3>
+    <p>Gere um convite de uso único e envie apenas para seu responsável. Não compartilhe sua senha.</p>
+    <button class="dark-action" type="button" data-family-invite>Gerar convite</button>
+    <div class="family-invite-result" hidden>
+      <label for="family-invite-code">Código do convite</label>
+      <input id="family-invite-code" type="text" autocomplete="off" spellcheck="false" readonly />
+      <button class="refresh-order" type="button" data-copy-invite>Copiar convite</button>
+    </div>
+    <p class="family-invite-status" role="status" data-family-invite-status></p>`;
 }
 
 function bindGuardianInvite(sessionToken) {
@@ -210,17 +222,7 @@ export function renderOrders() {
           <span class="family-eyebrow">Conta de responsável</span>
           <p id="family-linked-child" role="status">Consultando o vínculo…</p>
         </section>` : '<button class="dark-action" type="button" data-edit-profile>Editar perfil neste navegador</button>'}
-        ${student ? `<section class="family-panel family-profile" aria-labelledby="family-invite-title">
-          <h3 id="family-invite-title">Vincular responsável</h3>
-          <p>Gere um convite de uso único e envie apenas para seu responsável. Não compartilhe sua senha.</p>
-          <button class="dark-action" type="button" data-family-invite>Gerar convite</button>
-          <div class="family-invite-result" hidden>
-            <label for="family-invite-code">Código do convite</label>
-            <input id="family-invite-code" type="text" autocomplete="off" spellcheck="false" readonly />
-            <button class="refresh-order" type="button" data-copy-invite>Copiar convite</button>
-          </div>
-          <p class="family-invite-status" role="status" data-family-invite-status></p>
-        </section>` : ''}
+        ${student ? '<section class="family-panel family-profile" id="family-link-panel" aria-live="polite"><p>Consultando vínculo…</p></section>' : ''}
       </article>
     </section>
     <section class="orders-help"><p>Precisa de ajuda? Procure a equipe da cantina.</p><button class="refresh-order" type="button" data-open-faq>Ver dúvidas frequentes</button></section>
@@ -240,9 +242,30 @@ export function renderOrders() {
       if (linked.isConnected && getAccessToken() === sessionToken) linked.textContent = error.message;
     });
   }
-  if (student) bindGuardianInvite(sessionToken);
+  if (student) loadFamilyLink();
   let previous;
   let refreshing = false;
+
+  async function loadFamilyLink() {
+    const panel = document.querySelector('#family-link-panel');
+    if (!panel) return;
+    try {
+      const guardian = await loadLinkedGuardian();
+      if (!panel.isConnected || getAccessToken() !== sessionToken) return;
+      if (guardian) {
+        panel.innerHTML = `<span class="family-eyebrow">Responsável vinculado</span>
+          <p><strong>${escapeHtml(guardian.name)}</strong>${guardian.email ? ` · ${escapeHtml(guardian.email)}` : ''}</p>
+          <p class="family-link-note">Este aluno já possui um responsável vinculado.</p>`;
+        return;
+      }
+      panel.innerHTML = guardianInviteMarkup();
+      bindGuardianInvite(sessionToken);
+    } catch (error) {
+      if (panel.isConnected) {
+        panel.innerHTML = `<p>${escapeHtml(error.message || 'Não foi possível consultar o vínculo.')}</p>`;
+      }
+    }
+  }
 
   async function refresh() {
     if (refreshing || !current.isConnected) return;

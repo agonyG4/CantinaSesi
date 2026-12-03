@@ -128,6 +128,13 @@ impl StudentRegistrationRepository for StudentAccounts {
         if !known_student {
             return Err(RegistrationError::InvalidLink);
         }
+        if accounts.values().any(|account| {
+            account.user.role() == UserRole::Guardian
+                && account.user.status() == UserStatus::Active
+                && account.child_id.as_ref() == Some(student)
+        }) {
+            return Err(RegistrationError::AlreadyLinked);
+        }
         let now = Instant::now();
         invites.retain(|_, invite| invite.expires_at > now && &invite.child_id != student);
         invites.insert(
@@ -170,6 +177,13 @@ impl StudentRegistrationRepository for StudentAccounts {
             return Err(RegistrationError::Duplicate);
         }
         let child_id = child.user.id().clone();
+        if accounts.values().any(|account| {
+            account.user.role() == UserRole::Guardian
+                && account.user.status() == UserStatus::Active
+                && account.child_id.as_ref() == Some(&child_id)
+        }) {
+            return Err(RegistrationError::AlreadyLinked);
+        }
         let key = user.id().to_string();
         self.accounts.put(
             &mut accounts,
@@ -210,6 +224,18 @@ impl StudentRegistrationRepository for StudentAccounts {
                     student_id: child.student_id.clone(),
                 })
             }))
+    }
+
+    async fn linked_guardian(&self, student: &UserId) -> Result<Option<User>, RepositoryError> {
+        let accounts = self.accounts.lock()?;
+        Ok(accounts
+            .values()
+            .find(|account| {
+                account.user.role() == UserRole::Guardian
+                    && account.user.status() == UserStatus::Active
+                    && account.child_id.as_ref() == Some(student)
+            })
+            .map(|account| account.user.clone()))
     }
 
     async fn list_enrollments(&self) -> Result<Vec<StudentEnrollment>, RepositoryError> {
@@ -348,10 +374,12 @@ mod tests {
             .register_guardian(guardian.clone(), student_id.into(), "used".into(), hash())
             .await
             .unwrap();
-        accounts
-            .save_guardian_invite(child.id(), "unused".into(), Duration::from_secs(60))
-            .await
-            .unwrap();
+        assert!(matches!(
+            accounts
+                .save_guardian_invite(child.id(), "unused".into(), Duration::from_secs(60))
+                .await,
+            Err(RegistrationError::AlreadyLinked)
+        ));
         drop(accounts);
         let reopened = StudentAccounts::load(&directory).unwrap();
         let link = reopened
@@ -361,12 +389,27 @@ mod tests {
             .unwrap();
         assert_eq!(&link.user_id, child.id());
         assert_eq!(link.student_id, student_id);
+        assert_eq!(
+            reopened
+                .linked_guardian(child.id())
+                .await
+                .unwrap()
+                .unwrap()
+                .id(),
+            guardian.id()
+        );
+        assert!(matches!(
+            reopened
+                .save_guardian_invite(child.id(), "unused".into(), Duration::from_secs(60))
+                .await,
+            Err(RegistrationError::AlreadyLinked)
+        ));
         assert!(matches!(
             reopened
                 .register_guardian(
                     user("guardian-extra", UserRole::Guardian),
                     student_id.into(),
-                    "unused".into(),
+                    "used".into(),
                     hash()
                 )
                 .await,

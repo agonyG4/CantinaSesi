@@ -8,8 +8,8 @@ use utoipa::OpenApi;
 
 use super::admin_students::{EnrollmentList, EnrollmentRow, EnrollmentUpdate};
 use super::auth::{
-    AuthenticationResponse, GuardianChildResponse, GuardianInviteResponse, LoginRequest,
-    RegisterGuardianRequest, RegisterRequest, UserResponse,
+    AuthenticationResponse, GuardianChildResponse, GuardianInviteResponse, LinkedGuardianResponse,
+    LoginRequest, RegisterGuardianRequest, RegisterRequest, UserResponse,
 };
 use super::canteen::{
     CanteenOrderListResponse, PickupDeliveryRequest, PickupLookupRequest, UpdateOrderStatusRequest,
@@ -46,6 +46,7 @@ use crate::error::{ErrorBody, ErrorResponse};
         super::auth::register_guardian,
         super::auth::guardian_invite,
         super::auth::guardian_child,
+        super::auth::linked_guardian,
         super::auth::refresh,
         super::auth::logout,
         super::auth::me,
@@ -77,6 +78,7 @@ use crate::error::{ErrorBody, ErrorResponse};
         RegisterGuardianRequest,
         GuardianInviteResponse,
         GuardianChildResponse,
+        LinkedGuardianResponse,
         AuthenticationResponse,
         UserResponse,
         ProductResponse,

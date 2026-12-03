@@ -3,7 +3,18 @@
 import { apiRequest } from '../api.js';
 
 export function isOrderingAccount(role) {
-  return role === 'student' || role === 'guardian';
+  return role === 'student' || role === 'guardian' || role === 'admin';
+}
+
+export async function loadLinkedGuardian() {
+  const response = await apiRequest('/api/v1/auth/guardian');
+  if (response.status === 204) return null;
+  if (!response.ok) throw new Error('Não foi possível consultar o responsável vinculado. Tente novamente.');
+  const guardian = await response.json();
+  if (typeof guardian?.name !== 'string' || !guardian.name.trim()) {
+    throw new Error('Não foi possível confirmar o responsável vinculado.');
+  }
+  return guardian;
 }
 
 export async function loadGuardianChild() {

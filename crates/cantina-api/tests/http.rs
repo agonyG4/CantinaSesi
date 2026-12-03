@@ -1939,6 +1939,20 @@ async fn canteen_staff_cannot_create_orders() {
 }
 
 #[tokio::test]
+async fn admin_can_create_and_list_their_own_orders() {
+    let router = router().await;
+    let admin = admin_token(&router).await;
+    let created = create_student_order(&router, &admin).await;
+    assert_eq!(created["student_id"], "user_admin_1");
+    assert_eq!(created["status"], "ready");
+
+    let (status, _, json) = authenticated_get(&router, "/api/v1/orders", &admin).await;
+    assert_eq!(status, StatusCode::OK);
+    let items = json["items"].as_array().unwrap();
+    assert!(items.iter().any(|item| item["id"] == created["id"]));
+}
+
+#[tokio::test]
 async fn student_lists_their_own_order_history() {
     let router = router().await;
     let student = student_token(&router).await;
@@ -2114,6 +2128,12 @@ async fn guardian_invite_is_private_bound_to_enrollment_and_single_use() {
     let child = token_for(&app, "family-child@example.test", "FamilyTest!2026").await;
     let other_child = student_token(&app).await;
     let cantina = admin_token(&app).await;
+    assert_eq!(
+        authed_request(&app, "GET", "/api/v1/auth/guardian", &child, None)
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
     let path = "/api/v1/auth/guardian-invite";
     assert_eq!(
         authed_request(&app, "POST", path, "", None).await.0,
@@ -2166,6 +2186,23 @@ async fn guardian_invite_is_private_bound_to_enrollment_and_single_use() {
         StatusCode::UNPROCESSABLE_ENTITY
     );
     let guardian = token_for(&app, email, "FamilyTest!2026").await;
+    let (status, headers, linked_guardian) =
+        authed_request(&app, "GET", "/api/v1/auth/guardian", &child, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["cache-control"], "no-store");
+    assert_eq!(
+        linked_guardian,
+        serde_json::json!({"name":"Responsável de Teste", "email":email})
+    );
+    assert_eq!(
+        authed_request(&app, "GET", "/api/v1/auth/guardian", &guardian, None)
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    let second_invite = authed_request(&app, "POST", path, &child, None).await;
+    assert_eq!(second_invite.0, StatusCode::CONFLICT);
+    assert_eq!(second_invite.2["error"]["code"], "GUARDIAN_ALREADY_LINKED");
     let linked = "/api/v1/auth/guardian-child";
     assert_eq!(
         authenticated_get(&app, linked, &other_child).await.0,

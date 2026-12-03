@@ -25,9 +25,10 @@ older preparation statuses are read as `ready`, with their codes preserved.
 
 ## `POST /api/v1/orders`
 
-Creates an order for the authenticated student or guardian’s linked student. The server resolves product
-names and prices from the catalog; the client only sends identifiers and
-quantities, so prices cannot be tampered with.
+Creates an order for the authenticated student, administrator or guardian’s
+linked student. The server resolves product names and prices from the catalog;
+the client only sends identifiers and quantities, so prices cannot be tampered
+with.
 
 Request:
 

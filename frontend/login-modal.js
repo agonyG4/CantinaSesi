@@ -34,10 +34,10 @@ export function openLoginModal({ admin = false, customer = false } = {}) {
   const modal = loginModal.element;
   const form = modal.querySelector('[data-login-form]');
   form.dataset.access = admin ? 'admin' : customer ? 'customer' : 'standard';
-  modal.querySelector('#login-title').textContent = admin ? 'Entrar como administrador' : customer ? 'Entrar como aluno ou responsável' : 'Entre na sua conta';
+  modal.querySelector('#login-title').textContent = admin ? 'Entrar como administrador' : customer ? 'Entrar para fazer o pedido' : 'Entre na sua conta';
   modal.querySelector('#login-description').textContent = admin
     ? 'Use a conta de administração da cantina para acessar pedidos e cardápio.'
-    : customer ? 'Use sua conta de aluno ou responsável para enviar o pedido. Seu carrinho fica salvo.'
+    : customer ? 'Use uma conta de aluno, responsável ou administrador para enviar o pedido. Seu carrinho fica salvo.'
       : 'Acompanhe seus pedidos e monte seu lanche com antecedência.';
   modal.querySelector('.modal-footer').hidden = admin;
   form.elements.password.value = '';
@@ -57,7 +57,10 @@ function finishLogin(form, user, message) {
   document.dispatchEvent(new CustomEvent('user-authenticated', { detail: user }));
   window.setTimeout(() => {
     loginModal.close();
-    if (isCanteenUser(user) && window.location.pathname.replace(/\/$/, '') !== '/cantina') {
+    const path = window.location.pathname.replace(/\/$/, '') || '/';
+    const storePage = ['/cardapio', '/carrinho', '/meus-pedidos'].includes(path);
+    const customer = form.dataset.access === 'customer';
+    if (!customer && !storePage && isCanteenUser(user) && path !== '/cantina') {
       window.location.href = '/cantina';
     }
   }, 600);
@@ -109,7 +112,7 @@ export function initLoginModal({ onRegister } = {}) {
               method: 'POST',
               headers: { Authorization: `Bearer ${payload.access_token}` },
             }).catch(() => {});
-            setStatus(form, admin ? 'Este acesso exige uma conta de administrador.' : 'Use uma conta de aluno ou responsável para fazer um pedido.', 'error');
+            setStatus(form, admin ? 'Este acesso exige uma conta de administrador.' : 'Use uma conta de aluno, responsável ou administrador para fazer um pedido.', 'error');
             return;
           }
           setAccessToken(payload.access_token);
@@ -128,7 +131,7 @@ export function initLoginModal({ onRegister } = {}) {
       const localUser = await authenticateLocalUser(email, password);
       if (!localUser) throw apiFailure;
       if (localUser.role === 'guardian') throw apiFailure;
-      if (customer && localUser.role !== 'student') throw new Error('Use uma conta de aluno ou responsável para fazer um pedido.');
+      if (customer && localUser.role !== 'student') throw new Error('Use uma conta de aluno, responsável ou administrador para fazer um pedido.');
       setAccessToken(`local:${localUser.id}`);
       saveActiveUser(localUser);
       finishLogin(form, localUser, `Bem-vindo, ${localUser.name}!`);

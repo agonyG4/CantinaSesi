@@ -98,6 +98,7 @@ pub(crate) async fn register(
                     "O e-mail ou a matrícula já está em uso.",
                 ),
                 RegistrationError::InvalidLink
+                | RegistrationError::AlreadyLinked
                 | RegistrationError::InvitationProcessing
                 | RegistrationError::PasswordProcessing
                 | RegistrationError::Storage(_) => {
@@ -137,6 +138,12 @@ pub(crate) struct GuardianChildResponse {
     student_id: String,
 }
 
+#[derive(Serialize, ToSchema)]
+pub(crate) struct LinkedGuardianResponse {
+    name: String,
+    email: String,
+}
+
 fn guardian_error(error: RegistrationError, request_id: Option<String>) -> ApiError {
     let (status, code, message) = match error {
         RegistrationError::InvalidDetails => (
@@ -153,6 +160,11 @@ fn guardian_error(error: RegistrationError, request_id: Option<String>) -> ApiEr
             StatusCode::UNPROCESSABLE_ENTITY,
             "INVALID_GUARDIAN_LINK",
             "Confira a matrícula e o código de vínculo. O código pode ter expirado.",
+        ),
+        RegistrationError::AlreadyLinked => (
+            StatusCode::CONFLICT,
+            "GUARDIAN_ALREADY_LINKED",
+            "Este aluno já possui um responsável vinculado.",
         ),
         internal => {
             tracing::error!(%internal, "guardian account operation failed");
@@ -269,6 +281,41 @@ pub(crate) async fn guardian_child(
         }),
     )
         .into_response())
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/auth/guardian", tag = "auth",
+    security(("auth_bearer" = [])),
+    responses(
+        (status = 200, description = "Guardian linked to the student", body = LinkedGuardianResponse),
+        (status = 204, description = "No guardian linked"),
+        (status = 401, description = "Authentication required", body = ErrorResponse),
+        (status = 403, description = "Student account required", body = ErrorResponse),
+    ),
+)]
+pub(crate) async fn linked_guardian(
+    State(state): State<AppState>,
+    RequestId(request_id): RequestId,
+    AuthenticatedSession(context): AuthenticatedSession,
+) -> Result<Response, ApiError> {
+    require_any_role(&context.principal, &[UserRole::Student])
+        .map_err(|error| error.with_request_id(request_id.clone()))?;
+    let guardian = state
+        .registration
+        .linked_guardian(&context.principal)
+        .await
+        .map_err(|error| guardian_error(error, request_id))?;
+    match guardian {
+        Some(guardian) => Ok((
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(LinkedGuardianResponse {
+                name: guardian.name,
+                email: guardian.email,
+            }),
+        )
+            .into_response()),
+        None => Ok(StatusCode::NO_CONTENT.into_response()),
+    }
 }
 
 /// Successful authentication payload returned by login and refresh.
@@ -539,6 +586,7 @@ pub fn router() -> Router<AppState> {
         .route("/register-guardian", post(register_guardian))
         .route("/guardian-invite", post(guardian_invite))
         .route("/guardian-child", get(guardian_child))
+        .route("/guardian", get(linked_guardian))
         .route("/refresh", post(refresh))
         .route("/logout", post(logout))
         .route("/me", get(me))

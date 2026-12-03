@@ -144,7 +144,7 @@ impl OrderService {
 
     async fn order_student(&self, principal: &Principal) -> Result<UserId, ApplicationError> {
         match principal.role() {
-            UserRole::Student => Ok(principal.user_id().clone()),
+            UserRole::Student | UserRole::Admin => Ok(principal.user_id().clone()),
             UserRole::Guardian => {
                 let accounts = self
                     .family_accounts
@@ -181,8 +181,9 @@ impl OrderService {
 
     /// `CreateOrder` use case.
     ///
-    /// A student or a linked guardian may order. Validates the command, resolves products
-    /// against the catalog and persists a new order ready for pickup.
+    /// A student, an administrator or a linked guardian may order. Validates
+    /// the command, resolves products against the catalog and persists a new
+    /// order ready for pickup.
     pub async fn create_order(
         &self,
         principal: &Principal,
@@ -298,7 +299,8 @@ impl OrderService {
 
     /// `ListStudentOrders` use case.
     ///
-    /// Students see orders for them; guardians only see orders they submitted.
+    /// Students and administrators see their own orders; guardians only see
+    /// orders they submitted.
     pub async fn list_student_orders(
         &self,
         principal: &Principal,

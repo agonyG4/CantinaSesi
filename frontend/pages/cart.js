@@ -1,6 +1,6 @@
 //! Tela do carrinho e checkout.
 
-import { apiErrorMessage, apiRequest, getAccessToken, getSessionUser, isCanteenUser, isLocalSession } from '../api.js';
+import { apiErrorMessage, apiRequest, getAccessToken, getSessionUser, isLocalSession } from '../api.js';
 import { pageShell } from '../lib/app-shell.js';
 import { cartItem, productCard } from '../lib/cards.js';
 import { clearCart, saveCart, bindAddButtons } from '../lib/cart.js';
@@ -55,7 +55,7 @@ export async function renderCart() {
         </fieldset>
         <button class="primary-action" id="confirm-order" type="button" disabled>Enviar pedido</button>
         <p class="form-feedback" id="cart-feedback" role="status"></p>
-        <button class="small-red-button" id="checkout-student-login" type="button" hidden>Entrar como aluno ou responsável</button>
+        <button class="small-red-button" id="checkout-student-login" type="button" hidden>Entrar para fazer o pedido</button>
       </aside>
     </section>
     <section class="suggestions"><h2>Sugestões para adicionar</h2><div class="suggestion-row" id="suggestion-row"></div></section>
@@ -207,12 +207,12 @@ export async function renderCart() {
     const cart = pricedCart();
     if (!cart.length) { feedback.textContent = 'Adicione pelo menos um item ao carrinho.'; feedback.dataset.state = 'error'; return; }
     if (!getAccessToken()) {
-      showCustomerLogin('Entre como aluno ou responsável para enviar o pedido à cantina.');
+      showCustomerLogin('Entre como aluno, responsável ou administrador para enviar o pedido à cantina.');
       openLoginModal({ customer: true });
       return;
     }
-    if (isCanteenUser(getSessionUser())) {
-      showCustomerLogin('A conta da cantina gerencia pedidos. Entre como aluno ou responsável para fazer um pedido. Seu carrinho fica salvo.');
+    if (getSessionUser()?.role === 'canteen') {
+      showCustomerLogin('A conta da cantina gerencia pedidos. Entre como aluno, responsável ou administrador para fazer um pedido. Seu carrinho fica salvo.');
       return;
     }
     if (guardian && (!linkedChild || isLocalSession() || getAccessToken() !== sessionToken)) return;
@@ -250,7 +250,7 @@ export async function renderCart() {
             retryGuardian.hidden = false;
             return;
           }
-          showCustomerLogin('Esta sessão não pode enviar pedidos. Entre novamente com uma conta de aluno ou responsável.');
+          showCustomerLogin('Esta sessão não pode enviar pedidos. Entre novamente com uma conta de aluno, responsável ou administrador.');
           return;
         }
         if (response.status === 401) {

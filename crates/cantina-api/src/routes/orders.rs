@@ -143,8 +143,8 @@ pub(super) async fn popular_products(
 
 /// `GET /api/v1/orders`
 ///
-/// Students list orders for them; guardians see only orders they placed. Staff use the
-/// canteen board instead.
+/// Students and administrators list their own orders; guardians see only
+/// orders they placed. Canteen staff use the canteen board instead.
 #[utoipa::path(
     get,
     path = "/api/v1/orders",
@@ -152,7 +152,7 @@ pub(super) async fn popular_products(
     responses(
         (status = 200, description = "Orders visible to the authenticated customer", body = OrderListResponse),
         (status = 401, description = "Authentication required or invalid token", body = ErrorResponse),
-        (status = 403, description = "Only student or linked guardian accounts have a customer order history", body = ErrorResponse),
+        (status = 403, description = "Only student, administrator or linked guardian accounts have a customer order history", body = ErrorResponse),
     ),
 )]
 async fn list_orders(
@@ -183,7 +183,7 @@ async fn list_orders(
         )),
         (status = 400, description = "Invalid request body", body = ErrorResponse),
         (status = 401, description = "Authentication required or invalid token", body = ErrorResponse),
-        (status = 403, description = "Only student or linked guardian accounts may create orders", body = ErrorResponse),
+        (status = 403, description = "Only student, administrator or linked guardian accounts may create orders", body = ErrorResponse),
         (status = 409, description = "A product is unavailable", body = ErrorResponse),
         (status = 422, description = "The order or quantity is invalid", body = ErrorResponse),
     ),
