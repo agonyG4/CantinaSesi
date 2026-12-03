@@ -1,56 +1,33 @@
-# ADR 0003: Catalog administration — products are disabled, not deleted
+# ADR 0003: Produtos são desativados, não excluídos
 
-- Status: accepted
-- Date: 2026-08-07
+- **Estado:** aceito
+- **Data:** 7 de agosto de 2026
 
-## Context
+## Contexto
 
-Catalog V1 (ADR 0001) shipped a read-only catalog. The next backend stage adds
-administrative product and category mutations. The design had to settle how
-products become unavailable, whether physical deletion exists, and who is
-allowed to change the catalog.
+O primeiro catálogo permitia apenas consultas. Para editar o cardápio sem
+perder o histórico de pedidos, era preciso definir como retirar itens do ar e
+quem poderia alterar produtos e categorias.
 
-## Decision
+## Decisões
 
-### Products are disabled, not deleted
+- **Produtos são marcados como indisponíveis.** `available = false` remove
+  o produto do cardápio público, sem apagar sua referência no histórico.
+  O mesmo endpoint de disponibilidade permite reativá-lo.
+- **Categorias podem ser renomeadas, não excluídas.** A ausência de exclusão
+  evita deixar produtos sem categoria. Os nomes são únicos, sem diferenciar
+  maiúsculas ou espaços nas pontas.
+- **Equipe e administração gerenciam produtos.** A criação e a alteração de
+  categorias ficam restritas à administração.
+- **Permissões fazem parte do caso de uso.** Os adaptadores autenticam a
+  sessão e convertem os dados; a aplicação valida o acesso.
 
-A product leaves the public menu by setting `available = false`, never by
-physical deletion. No `DELETE /products/{id}` endpoint exists in this stage.
-Disabling preserves order history references and audit context; re-enabling is
-a simple `PATCH .../availability`. A future database adapter must therefore
-model availability as a column update rather than a row removal.
+## Consequências
 
-### Categories are not deletable in V1
+A consulta pública omite produtos indisponíveis por padrão. A persistência
+deve preservar referências, unicidade e a distinção entre criar e atualizar,
+sem sobrescrever registros implicitamente. O projeto começou com dados em
+memória; a operação atual usa [armazenamento local](../operacao.md#dados-e-cópias-de-segurança).
 
-No category deletion endpoint is introduced. Products already reference
-categories by identifier; deleting a category would either orphan products or
-require cascade rules that are out of scope for V1. Category taxonomy is
-edited by renaming, not removal.
-
-### Canteen and Admin manage products
-
-Products (create, update, enable/disable) are allowed for the **Canteen** role
-(day-to-day menu operator) and **Admin**.
-
-### Admin manages category taxonomy
-
-Category creation and rename are **Admin-only**. Category names are unique
-case-insensitively and whitespace-insensitively, so duplicate taxonomy is
-prevented at the repository boundary.
-
-### Application use cases enforce RBAC
-
-Authorization lives in the application layer, not in HTTP handlers. Handlers
-only authenticate the request and adapt DTOs; the use cases are the final
-authorization authority. This keeps the policy enforceable regardless of the
-transport.
-
-## Consequences
-
-- Products are soft-disabled; the read API already filters unavailable products
-  by default.
-- No physical deletion contract exists, keeping order references intact.
-- Role policy is centralized and testable at the application boundary.
-- In-memory persistence means mutations are volatile; a database adapter must
-  preserve create/update/conflict semantics (no silent upsert, identifier
-  conflicts, case-insensitive category-name uniqueness).
+Veja as [rotas de administração](../api/catalog-administration.md) para
+os detalhes do contrato HTTP.

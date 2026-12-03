@@ -1,63 +1,104 @@
 # Operação da Cantina SESI
 
-## Testar no seu computador
+## Acessos de demonstração
 
-A partir da raiz do projeto, rode um comando em cada terminal.
+Siga o [início rápido do README](../README.md#rodar-no-seu-computador) e abra
+o site em [http://127.0.0.1:4173](http://127.0.0.1:4173).
 
-```bash
-cargo run -p cantina-api
-```
+| Perfil | Página | E-mail | Senha |
+| --- | --- | --- | --- |
+| Aluno | `/login` | `ana@example.com` | `StudentDemo!2026` |
+| Equipe | `/cantina` | `cantina@example.com` | `CanteenDemo!2026` |
+| Administrador | `/cantina?acesso=admin` | `admin@example.com` | `AdminDemo!2026` |
 
-```bash
-npm --prefix frontend start
-```
+Esses acessos servem para testes locais. Use uma janela normal e uma privativa
+para testar dois perfis sem misturar as sessões.
 
-Abra [Sabor Digital](http://127.0.0.1:4173). A API escuta em `127.0.0.1:8080` e o frontend encaminha as chamadas por `/api`.
+## Pedidos e retirada
 
-| Acesso de demonstração | E-mail | Senha |
-| --- | --- | --- |
-| [Administrador](http://127.0.0.1:4173/cantina?acesso=admin) | `admin@example.com` | `AdminDemo!2026` |
-| [Equipe da cantina](http://127.0.0.1:4173/cantina) | `cantina@example.com` | `CanteenDemo!2026` |
-| [Aluno](http://127.0.0.1:4173/login) | `ana@example.com` | `StudentDemo!2026` |
+1. O aluno ou responsável escolhe os itens no cardápio, escolhe o pagamento
+   e finaliza a compra. O pedido entra **pronto para retirada** e fica em
+   **Meus pedidos** com seu código.
+2. Em **Retirada**, o atendente digita o código, confere os itens e o
+   pagamento quando aplicável. Para uma criança cadastrada como tal, o
+   atendente também pode usar **Nome da criança** e escolher o pedido certo.
+   Confira os itens com a pessoa antes de entregar se houver nomes parecidos.
+3. Clique em **Entregar pedido** para registrar a entrega. Só localizar um
+   pedido não altera seu estado. A lista **Pedidos pendentes** é exclusiva
+   da administração; o perfil de equipe só vê os resultados da busca.
 
-> **Conta administrativa própria muda o acesso de demonstração.** Se o
-> ambiente tiver `CANTINA_ADMIN_EMAIL`/`CANTINA_ADMIN_PASSWORD` (por exemplo,
-> no `.env` carregado pelo `scripts/serve-lan.sh`), as contas de **equipe** e
-> **aluno** da tabela deixam de existir e a linha **Administrador** passa a
-> valer o e-mail e a senha configurados no `.env`.
+## Contas de aluno e responsável
 
-Use essas contas em demonstrações locais. Para fazer um teste completo, abra a sessão da cantina e a sessão do aluno em janelas com armazenamento separado, como uma janela normal e uma privativa. Envie um pedido como aluno, confirme no painel, marque como pronto e compare o código exibido nas duas telas.
+- Em `/cadastro`, crie a conta do aluno com nome, e-mail, matrícula e senha.
+  A matrícula é única e pode conter letras, números e hífens. Selecione
+  **criança** no cadastro para permitir a retirada pelo nome.
+- Para vincular um responsável, entre na conta do aluno e gere um código em
+  **Meus pedidos → Vincular responsável**. O código vale por 15 minutos e
+  só funciona uma vez. No cadastro de responsável, informe a matrícula e
+  esse código. Cada aluno pode ter um responsável vinculado.
+- O responsável faz pedidos para o aluno vinculado e vê apenas os pedidos
+  que ele próprio fez. Esses mesmos pedidos aparecem para o aluno.
+- Para corrigir matrícula ou turma, use **Cantina → Alunos** com uma conta
+  de administrador. O aluno não altera esses campos no perfil.
+
+## Gerenciar o cardápio
+
+Abra **Gerenciar cardápio** com uma conta de equipe ou de administração.
+É possível atualizar nome, descrição, preço, categoria, disponibilidade e foto.
+Para alterar a foto, abra o produto, escolha JPG, PNG ou WebP e clique em
+**Salvar foto**. Para tirar um item do cardápio, deixe-o indisponível; os
+pedidos anteriores continuam no histórico. Criar e renomear categorias
+é uma função da administração.
 
 ## Configurar uma conta administrativa própria
 
-Abra **Entrar como administrador** no rodapé ou acesse `/cantina?acesso=admin`. Esse formulário aceita contas com perfil de administrador. Contas de equipe entram pelo **Acessar painel** do mesmo rodapé.
+Abra **Entrar como administrador** no rodapé ou acesse
+`/cantina?acesso=admin`. O acesso da equipe fica em **Acessar painel**.
 
-Preencha `CANTINA_ADMIN_EMAIL` e `CANTINA_ADMIN_PASSWORD` em um arquivo `.env` privado. Use uma senha de 12 a 128 caracteres. Veja o [.env.example](../.env.example). A API usa a conta própria no lugar das contas de demonstração quando recebe a senha de administrador no ambiente.
+Preencha `CANTINA_ADMIN_EMAIL` e `CANTINA_ADMIN_PASSWORD` em um `.env` privado
+(veja [`.env.example`](../.env.example)). Use senha de 12 a 128 caracteres.
+O script `serve-lan.sh` lê esse arquivo ao iniciar. Se rodar a API manualmente,
+exporte as variáveis no terminal antes de iniciá-la. Não publique o `.env`.
+
+Quando a senha administrativa é configurada, a conta própria substitui os
+acessos de demonstração. Depois de inicializar um diretório de dados com
+essa conta, mantenha a variável de senha configurada nos reinícios.
+
+## Acessar pela rede local
+
+No Linux, a partir da raiz do repositório:
 
 ```bash
-set -a
-source ./.env
-set +a
 ./scripts/serve-lan.sh start
+./scripts/serve-lan.sh status
+./scripts/serve-lan.sh stop
 ```
 
-Se a API já estiver rodando, a configuração passa a valer na próxima inicialização. Em uma versão anterior ao armazenamento persistente, conclua os pedidos ativos antes de reiniciar.
+O script compila o projeto, inicia os dois servidores e mostra o endereço
+para abrir em outro dispositivo da mesma rede. Os registros ficam em
+`.run/logs/`. Use `restart` para recarregar a aplicação depois de alterações,
+ou `API_PORT=8081 FRONTEND_PORT=4174 ./scripts/serve-lan.sh start` se as portas
+padrão estiverem ocupadas.
 
-O cadastro de alunos fica aberto no formulário em `/cadastro`, que pede nome, e-mail, matrícula e senha. A matrícula deve ser única e pode conter letras, números e hífens. O aluno entra por e-mail depois de criar a conta.
+Se não conectar, confirme que os dispositivos estão na mesma rede e que o
+firewall permite acesso à porta do frontend nessa rede. Com o proxy do
+frontend, o navegador não precisa acessar a porta da API diretamente.
+Para isolar a API, mantenha-a vinculada a `127.0.0.1` e inicie o frontend
+manualmente. Não exponha as portas de desenvolvimento à internet. Fora do
+ambiente de testes, use HTTPS e restrinja os acessos.
 
-Dados de cardápio, pedidos e contas de aluno ficam em `.run/data` por padrão. Configure `CANTINA_DATA_DIR` com um caminho absoluto para manter o mesmo armazenamento ao mudar o diretório de execução. Uma instância da API usa esse diretório por vez. Após a primeira configuração de um administrador próprio, esse diretório exige a senha administrativa no ambiente em cada reinício. As senhas de alunos são armazenadas como hashes Argon2id. Sessões expiram ao reiniciar a API e os usuários entram novamente. Para acesso fora de um ambiente local de testes, configure HTTPS no proxy que serve o site.
+O script `./scripts/net-monitor.sh` aceita `start`, `status`, `log` e `stop`
+para acompanhar o endereço da máquina e os serviços da rede local.
 
-## Operar no navegador
+## Pix e promoções
 
-- O aluno escolhe os itens, envia o pedido e acompanha o status em **Meus pedidos**.
-- A equipe acompanha a fila por etapa em `/cantina`. Cada pedido mostra os itens, o tempo de espera e a ação da etapa. A administração pode usar o mesmo painel após o login dedicado.
-- Em **Retirada**, digite o código apresentado pelo aluno. Confira o nome, os itens e o recebimento quando indicado. Use **Entregar pedido** quando estiver pronto. Entregas e cancelamentos ficam em **Concluídos hoje**.
-- Em **Gerenciar cardápio**, a equipe vê as imagens disponíveis e altera nome, preço, descrição, categoria e disponibilidade.
-- A equipe confirma o pedido, inicia o preparo, marca como pronto e registra a entrega quando o aluno mostra o código. Para pedidos via Pix, confira o recebimento na conta da cantina antes de confirmar o pedido.
+Sem código Pix real configurado, a loja oferece pagamento na cantina e um
+fluxo de apresentação com referência e QR sem cobrança. A referência
+`REF/APR-…` não funciona como chave Pix. O QR de apresentação pode ser lido
+com a câmera, mas não é um código de pagamento nem o código de retirada.
 
-## Configurar Pix e promoções
-
-Defina `CANTINA_STOREFRONT_CONFIG` com o caminho absoluto para um arquivo JSON fora da pasta `frontend`. Exporte a variável antes de iniciar `./scripts/serve-lan.sh start`. Depois de alterar a configuração, reinicie o frontend.
+Para usar Pix real, aponte a variável `CANTINA_STOREFRONT_CONFIG` para um JSON
+fora da pasta `frontend` e reinicie o frontend:
 
 ```json
 {
@@ -71,13 +112,35 @@ Defina `CANTINA_STOREFRONT_CONFIG` com o caminho absoluto para um arquivo JSON f
 }
 ```
 
-Use um QR Pix estático **sem valor fixo**, emitido pelo banco da cantina. O arquivo PNG e o código Copia e Cola devem ser da mesma emissão. O caminho do PNG é relativo ao JSON. O aluno vê o total do pedido e informa esse valor no banco. O checkout registra a forma escolhida e a equipe confere o pagamento manualmente. Sem `pix`, o pagamento fica disponível no balcão. Sem `qrFile`, o Pix Copia e Cola continua disponível.
+Use o Pix estático **sem valor fixo** emitido pelo banco da cantina. O PNG
+(caminho relativo ao arquivo JSON) deve corresponder ao mesmo código. Sem
+`qrFile`, fica disponível apenas o Pix Copia e Cola, além do pagamento na
+cantina. O cliente informa no banco o total exibido no pedido. A conferência
+é **manual**, no balcão: o site não consulta o banco nem confirma o
+recebimento por conta própria.
 
-Para cadastrar uma promoção, atualize primeiro o preço final no painel da cantina. Informe em `previousPrice` o preço anterior em centavos. A vitrine mostra a diferença quando o produto está disponível e o preço final é menor. A API usa o preço atual do cardápio ao criar o pedido. O ranking **Mais pedidos** conta unidades de pedidos entregues.
+Para uma promoção, atualize primeiro o preço final no painel e informe o preço
+anterior em centavos em `previousPrice`. A vitrine exibe o desconto quando o
+produto está disponível e o preço final é menor que o anterior.
+**Mais pedidos** considera as unidades dos pedidos entregues.
+
+## Dados e cópias de segurança
+
+Cardápio, fotos, contas cadastradas, vínculos e pedidos usam armazenamento
+local. O diretório padrão é `.run/data`, relativo ao diretório de execução
+da API. Use `CANTINA_DATA_DIR` com caminho absoluto para fixar o local e
+não aponte duas instâncias da API para o mesmo diretório. Faça cópia de
+segurança com a API parada e mantenha os dados pessoais fora do repositório.
+As sessões ficam em memória: depois de reiniciar a API, entre novamente.
+
+Se atualizar os dados iniciais do cardápio, rode
+`node scripts/sync-catalog.mjs` com a API local no ar para regenerar
+`frontend/data/catalog.json`, usado como alternativa quando a API está fora.
 
 ## Operar pela CLI
 
-Abra um shell e use o e-mail da conta de administração. O comando solicita a senha sem exibi-la. Os exemplos com extração de token usam `jq`.
+Os exemplos abaixo usam uma conta administrativa própria e `jq` para ler
+o token da resposta. O login solicita a senha sem mostrá-la.
 
 ```bash
 export CANTINA_ACCESS_TOKEN="$(
@@ -86,13 +149,13 @@ export CANTINA_ACCESS_TOKEN="$(
 )"
 cargo run -q -p cantina-cli -- categories list
 cargo run -q -p cantina-cli -- categories create --name "Combos"
-cargo run -q -p cantina-cli -- products create --name "Pão de mel" \
-  --description "Coberto com chocolate" --price-cents 850 --category-id category_sweets
 cargo run -q -p cantina-cli -- products list --all
 cargo run -q -p cantina-cli -- orders list
 ```
 
-Use o ID completo mostrado por `orders list` nos comandos `orders show ID` e `orders deliver ID`. Todo pedido entra pronto para retirada; `orders cancel ID` só se aplica a pedidos ainda não retirados. Use `--format json` para ler as respostas em scripts e `--api-url` para conectar a outra instância.
+Use o ID de `orders list` em `orders show ID` e `orders deliver ID`.
+`orders cancel ID` exige um pedido ainda aberto. Use `--api-url` para
+apontar a CLI para outra instância e `--format json` para saída estruturada.
 
 ```bash
 cargo run -q -p cantina-cli -- auth logout

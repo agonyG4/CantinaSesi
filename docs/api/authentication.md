@@ -1,57 +1,32 @@
-# Authentication V1 — opaque session tokens and RBAC
+# API de autenticação e contas
 
-Authentication uses **opaque bearer sessions**. A client logs in once with an
-e-mail and password, receives an opaque access token, and presents it in the
-`Authorization: Bearer` header on every protected request. Sessions are tracked
-server-side and can be revoked.
+O login emite um token opaco. Para chamar uma rota protegida, inclua
+`Authorization: Bearer <token>`. O servidor consulta a sessão e verifica o
+perfil; o cliente não escolhe seu próprio perfil.
 
-The contract is described formally in the OpenAPI 3.1 document served at
-`GET /api/openapi.json`.
-
-## Roles
-
-Accounts are assigned exactly one role, enforced by the server:
-
-| Role | Meaning |
+| Perfil | Acesso |
 | --- | --- |
-| `student` | Orders from the catalog. |
-| `canteen` | Cafeteria staff fulfilling orders. |
-| `admin` | System administrator. |
+| `student` | Pedidos atribuídos ao aluno e convite para o responsável. |
+| `guardian` | Pedidos feitos pela própria conta para o aluno vinculado. |
+| `canteen` | Busca e entrega no balcão e manutenção de produtos. |
+| `admin` | Administração de alunos, categorias e pedidos, além das funções da equipe. |
 
-Role values are serialized in lowercase (`student`, `canteen`, `admin`).
-Authorization is checked on the server against the authenticated principal;
-clients must not trust client-supplied roles.
+## Cadastro e sessão
 
-## Passwords
+| Rota | Acesso | Resposta |
+| --- | --- | --- |
+| `POST /api/v1/auth/register` | Público | `201` com a conta do aluno criada. |
+| `POST /api/v1/auth/login` | Público | `200` com token, vencimento e perfil. |
+| `POST /api/v1/auth/refresh` | Sessão válida | `200` no mesmo formato que o login, com novo token. |
+| `POST /api/v1/auth/logout` | Sessão válida | `204`; revoga o token apresentado. |
+| `GET /api/v1/auth/me` | Sessão válida | `200` com os dados da conta. |
 
-Passwords are hashed with **Argon2id** and never stored or logged in plaintext.
-The API never distinguishes "unknown account" from "wrong password" — both
-return the same `401 INVALID_CREDENTIALS` so attackers cannot enumerate
-accounts. The login endpoint also runs a dummy Argon2 verification when a hash
-is absent, keeping response timing uniform.
+O cadastro de aluno aceita `name`, `email`, `student_id` (matrícula),
+`password` e `student_kind` opcional: `"child"` permite retirada pelo nome;
+`"teen"` é o padrão. E-mail ou matrícula em uso retornam `409`; campos
+inválidos, `422`. Para entrar, faça login depois do cadastro.
 
-## Endpoints
-
-| Endpoint | Visibility |
-| --- | --- |
-| `POST /api/v1/auth/login` | Public |
-| `POST /api/v1/auth/register` | Public |
-| `POST /api/v1/auth/refresh` | Bearer-protected |
-| `POST /api/v1/auth/logout` | Bearer-protected |
-| `GET /api/v1/auth/me` | Bearer-protected |
-
-### `POST /api/v1/auth/register`
-
-Creates a student account. The request requires `name`, `email`, `student_id`
-and `password`. On success it returns the student and role with HTTP 201. The
-student then uses the login endpoint.
-
-The server returns 409 for a duplicate e-mail or matrícula and 422 for invalid
-fields. See [Operação da Cantina SESI](../operacao.md) for setup.
-
-### `POST /api/v1/auth/login`
-
-Authenticates with e-mail and password.
+Exemplo com uma conta de [demonstração local](../operacao.md#acessos-de-demonstração):
 
 ```bash
 curl -s http://127.0.0.1:8080/api/v1/auth/login \
@@ -59,16 +34,13 @@ curl -s http://127.0.0.1:8080/api/v1/auth/login \
   -d '{"email":"ana@example.com","password":"StudentDemo!2026"}'
 ```
 
-E-mail is normalized (trimmed and lowercased) before lookup. A request with a
-blank e-mail or password is a `400 INVALID_REQUEST_BODY`.
-
-Response `200` (also sent by `refresh`):
+Resposta:
 
 ```json
 {
-  "access_token": "<opaque session token>",
+  "access_token": "<token opaco>",
   "token_type": "Bearer",
-  "expires_at_epoch_seconds": 1780000000,
+  "expires_at_epoch_seconds": 1796137602,
   "user": {
     "id": "user_student_1",
     "name": "Ana Silva",
@@ -79,173 +51,70 @@ Response `200` (also sent by `refresh`):
 }
 ```
 
-Responses carry `Cache-Control: no-store` and `Pragma: no-cache` so clients
-never cache credentials. The access token is returned exactly once and is never
-logged.
+`auth/me` devolve só o objeto da conta. O e-mail de login é normalizado
+(removem-se espaços nas pontas e converte-se para minúsculas). Senha errada e
+e-mail desconhecido retornam o mesmo `401 INVALID_CREDENTIALS`. As respostas
+que contêm o token não devem ser guardadas em cache.
 
-| Error | HTTP | Meaning |
-| --- | --- | --- |
-| `INVALID_REQUEST_BODY` | `400` | Missing/blank e-mail or password, or an oversized body. |
-| `INVALID_CREDENTIALS` | `401` | Unknown e-mail or wrong password. |
-| `ACCOUNT_INACTIVE` | `403` | The account exists and the password is correct, but the account is disabled. |
+## Vínculo de responsável
 
-### `POST /api/v1/auth/refresh`
+- `POST /api/v1/auth/guardian-invite`: exige aluno com matrícula cadastrada.
+  Retorna `code` e `expires_in_seconds`. O código vale por 15 minutos, é de
+  uso único e é invalidado quando o aluno gera outro.
+- `POST /api/v1/auth/register-guardian`: rota pública de cadastro. Envie
+  `name`, `email`, `password`, `student_id` (matrícula) e `invite_code`.
+  A matrícula deve ser da conta que emitiu o convite. Retorna `201`.
+  Vínculo inválido retorna `422 INVALID_GUARDIAN_LINK`; se já houver
+  responsável vinculado ao aluno, retorna `409 GUARDIAN_ALREADY_LINKED`.
+- `GET /api/v1/auth/guardian-child`: retorna `name` e `student_id` do aluno
+  vinculado à conta de responsável.
+- `GET /api/v1/auth/guardian`: como aluno, consulta `name` e `email` do
+  responsável vinculado, ou recebe `204` se não houver.
 
-Issues a new session from a currently valid bearer token, so long-lived clients
-can rotate tokens. Requires `Authorization: Bearer <token>`.
+A conta vinculada determina o aluno do pedido; a API de pedidos não aceita
+escolher outro aluno por parâmetro. Não compartilhe o código de vínculo em
+público.
 
-Rotation is **atomic and single-use**: the presented session is revoked and a
-replacement session is created in one operation. If two refresh requests race
-with the same token, exactly one succeeds; the other is rejected with the same
-`401 INVALID_ACCESS_TOKEN` as an invalid token, and the losing request returns
-no token. A stale or already-rotated token therefore never yields a second
-replacement session.
+## Matrícula e turma
 
-Returns the same `200` payload as `login`.
-
-### `POST /api/v1/auth/logout`
-
-Revokes the current server-side session. Requires `Authorization: Bearer <token>`.
-
-Response `204` with no body. The presented token is immediately rejected. The
-revoked session record may remain in storage until future cleanup; it is never
-reused or revived.
-
-### `GET /api/v1/auth/me`
-
-Returns the authenticated user. Requires `Authorization: Bearer <token>`.
-
-Response `200`:
-
-```json
-{
-  "id": "user_student_1",
-  "name": "Ana Silva",
-  "email": "ana@example.com",
-  "role": "student",
-  "status": "active"
-}
-```
-
-## Using a token
-
-Protected endpoints read the token from the `Authorization` header:
-
-```bash
-TOKEN=$(curl -s http://127.0.0.1:8080/api/v1/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"ana@example.com","password":"StudentDemo!2026"}' \
-  | python -c 'import sys,json; print(json.load(sys.stdin)["access_token"])')
-
-curl -s http://127.0.0.1:8080/api/v1/auth/me \
-  -H "Authorization: Bearer $TOKEN"
-```
-
-The `Bearer` scheme is matched case-insensitively. A missing, malformed or
-blank header is an `AUTHENTICATION_REQUIRED` challenge.
-
-## Session semantics
-
-Sessions are opaque server-side records identified by a 32-byte random token
-whose **SHA-256 fingerprint** is stored. The plaintext token is never stored or
-logged, so a database leak cannot be replayed as a valid session.
-
-Two server-side timeouts bound every session:
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `CANTINA_SESSION_IDLE_TTL_SECONDS` | `1800` (30 min) | A session expires if unused for this long. |
-| `CANTINA_SESSION_ABSOLUTE_TTL_SECONDS` | `28800` (8 h) | A session expires this long after creation, regardless of activity. |
-
-Zero or inverted values (idle exceeding absolute) are rejected at startup with
-a typed configuration error.
-
-## Errors
-
-Authentication failures always include a `WWW-Authenticate: Bearer` header and
-use the standardized envelope:
-
-```json
-{
-  "error": {
-    "code": "INVALID_ACCESS_TOKEN",
-    "message": "the access token is invalid",
-    "request_id": "3b3..."
-  }
-}
-```
-
-| Code | HTTP | Meaning |
-| --- | --- | --- |
-| `AUTHENTICATION_REQUIRED` | `401` | No valid bearer token presented. |
-| `INVALID_ACCESS_TOKEN` | `401` | Unknown or revoked token. |
-| `SESSION_EXPIRED` | `401` | The session exceeded its idle/absolute timeout. |
-| `ACCOUNT_INACTIVE` | `403` | The account is disabled. |
-| `FORBIDDEN` | `403` | The principal lacks the required role. |
-
-## Demo users
-
-The in-memory seed creates four demo accounts (development only, one-way
-Argon2id hashes):
-
-| E-mail | Password | Role | Status |
-| --- | --- | --- | --- |
-| `ana@example.com` | `StudentDemo!2026` | student | active |
-| `cantina@example.com` | `CanteenDemo!2026` | canteen | active |
-| `admin@example.com` | `AdminDemo!2026` | admin | active |
-| `inactive@example.com` | `InactiveDemo!2026` | student | inactive |
-
-These accounts exist only to exercise the API; production data comes from the
-real database adapter once it lands.
-
-## Administrative CLI
-
-The CLI mirrors this contract. `login` reads the password from a hidden prompt,
-or from standard input with `--password-stdin`:
-
-```bash
-cargo run -p cantina-cli -- auth login --email ana@example.com
-cargo run -p cantina-cli -- auth login --email ana@example.com --password-stdin
-
-# authenticated commands accept --token or CANTINA_ACCESS_TOKEN
-cargo run -p cantina-cli -- --token "$TOKEN" auth me
-cargo run -p cantina-cli -- --token "$TOKEN" auth refresh
-cargo run -p cantina-cli -- --token "$TOKEN" auth logout
-export CANTINA_ACCESS_TOKEN="$TOKEN"
-cargo run -p cantina-cli -- auth me
-```
-
-`auth me` renders an `ID NAME EMAIL ROLE STATUS` table in human format. The
-token is held in memory only and never persisted by the CLI.
-
-### Conta de responsável
-
-- `POST /api/v1/auth/guardian-invite`, com sessão de aluno cadastrado com
-  matrícula, emite um código de uso único válido por 15 minutos. Emitir outro
-  invalida o anterior. O código autoriza o vínculo: não compartilhe em público.
-- `POST /api/v1/auth/register-guardian` aceita `name`, `email`, `password`,
-  `student_id` (matrícula) e `invite_code`. A matrícula deve pertencer à conta
-  que emitiu o código. O login normal retorna a função `guardian`.
-- `GET /api/v1/auth/guardian-child`, exclusivo da conta de responsável,
-  informa `name` e `student_id` do aluno vinculado.
-- Uma conta de responsável faz pedidos para um aluno vinculado e vê apenas
-  os pedidos que ela própria fez. O aluno também vê esses pedidos. A API não
-  aceita escolher outro aluno com base em um parâmetro do pedido.
-
-### Faixa etária do aluno
-
-`POST /api/v1/auth/register` aceita `student_kind` opcional:
-
-- `"child"`: criança. O responsável faz o pedido e o balcão pode localizar o
-  pedido pelo nome da criança em `POST /api/v1/canteen/pickup/search`.
-- `"teen"` (padrão quando omitido): adolescente. A retirada usa o código.
-
-### Matrícula e turma
-
-A conta comum pode preencher sua matrícula no cadastro inicial, mas não altera
-matrícula ou turma pelo perfil. Administradores usam **Cantina → Alunos**.
-A listagem em `GET /api/v1/admin/students` e a atualização em
-`PATCH /api/v1/admin/students/{id}` exigem uma sessão de administrador.
+A matrícula pode ser informada no cadastro inicial. Depois disso, apenas
+a administração pode alterar matrícula e turma, pela aba **Alunos** ou pela
+API: `GET /api/v1/admin/students` e `PATCH /api/v1/admin/students/{id}`.
 O PATCH aceita `student_id` (matrícula) e `class_name` (pode ser nulo).
-O identificador da conta não muda, então os pedidos e vínculos existentes
-continuam associados ao mesmo aluno.
+O ID interno da conta não muda, preservando pedidos e vínculos.
+
+## Validade e revogação
+
+As senhas são protegidas com Argon2id. A sessão fica em memória e armazena
+apenas a impressão digital SHA-256 do token aleatório, não o token original.
+A renovação é atômica e de uso único: assim que o novo token é emitido, o
+anterior deixa de funcionar. Em duas renovações simultâneas com o mesmo token,
+só uma pode ser concluída. Reiniciar a API encerra as sessões existentes.
+
+| Variável | Padrão | Significado |
+| --- | --- | --- |
+| `CANTINA_SESSION_IDLE_TTL_SECONDS` | `1800` (30 min) | Inatividade máxima. |
+| `CANTINA_SESSION_ABSOLUTE_TTL_SECONDS` | `28800` (8 h) | Duração máxima da sessão, mesmo em uso. |
+
+Os valores devem ser positivos; o limite absoluto deve ser maior ou igual
+ao de inatividade.
+
+## Erros e CLI
+
+| Código | HTTP | Significado |
+| --- | --- | --- |
+| `INVALID_REQUEST_BODY` | `400` | Corpo inválido ou ausente. |
+| `AUTHENTICATION_REQUIRED` | `401` | Cabeçalho Bearer ausente ou malformado. |
+| `INVALID_ACCESS_TOKEN` | `401` | Token inválido, revogado ou substituído. |
+| `SESSION_EXPIRED` | `401` | Sessão expirada. |
+| `ACCOUNT_INACTIVE` | `403` | Conta desativada. |
+| `FORBIDDEN` | `403` | Perfil sem permissão. |
+
+A API usa o [formato de erro compartilhado](catalog.md#erros). A resposta
+`401` de uma rota protegida solicita autenticação com
+`WWW-Authenticate: Bearer`.
+
+A CLI aceita a senha pelo prompt (sem exibi-la) ou pela entrada padrão com
+`--password-stdin`. Para as rotas seguintes, passe `--token "$TOKEN"` ou
+defina `CANTINA_ACCESS_TOKEN` no terminal. Se executar `auth refresh`,
+substitua o token que estava usando. Veja [exemplos da CLI](../operacao.md#operar-pela-cli).
